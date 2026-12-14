@@ -315,8 +315,7 @@ func (s *Server) operationRetryable(r *http.Request, identity access.Identity, o
 func (s *Server) retryOperation(w http.ResponseWriter, r *http.Request, identity access.Identity) error {
 	var request *api.StopRetryRequest
 	if r.ContentLength != 0 {
-		request = &api.StopRetryRequest{}
-		if err := decode(w, r, request); err != nil {
+		if err := decode(w, r, &request); err != nil {
 			return err
 		}
 	}

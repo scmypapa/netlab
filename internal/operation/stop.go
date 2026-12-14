@@ -53,8 +53,9 @@ func (p *Payload) stopEvidence(a queries.ListRuntimeAssetStatesRow, r api.Execut
 		(r.EnvironmentId != nil && *r.EnvironmentId != a.EnvironmentID) || r.ObservedAt.IsZero() {
 		return false
 	}
-	receipt := r.ObservedAt.Round(time.Microsecond)
-	return at.After(receipt) || (at.Equal(receipt) && r.Error == nil && r.State == a.State)
+	// PostgreSQL can round a half-microsecond tie in either direction.
+	delta := at.Sub(r.ObservedAt)
+	return delta > time.Microsecond/2 || (delta >= -time.Microsecond/2 && r.Error == nil && r.State == a.State)
 }
 
 func owns(t Target, a queries.ListRuntimeAssetStatesRow, env string) bool {

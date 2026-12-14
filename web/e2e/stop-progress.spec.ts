@@ -65,3 +65,17 @@ test("只读账号可复核，但不能补停", async ({ page }) => {
   await expect(page.getByRole("button", { name: /重试/ })).toHaveCount(0);
   expect(f.writes).toEqual([]);
 });
+
+test("单资产操作员只重试获授权的实例", async ({ page }) => {
+  const f = await lab(page);
+  f.setStop("running");
+  f.env.permissions = ["read"];
+  f.env.assetPermissions = { "db-02": ["read", "operate"] };
+  f.state.stopProgress!.confirmedAssetIds = [];
+  await page.goto("/environments/order");
+  await page.getByRole("button", { name: "已确认停止 0/1" }).click();
+  await page.getByRole("button", { name: "仅重试 db-02" }).click();
+  await expect.poll(() => f.writes).toEqual([
+    { path: "/operations/op/retry", body: { expectedAssetIds: ["db-02"] } },
+  ]);
+});

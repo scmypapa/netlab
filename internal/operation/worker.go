@@ -517,7 +517,7 @@ func (w Worker) batch(ctx context.Context, op *queries.Operation, p *Payload, ph
 						err = errors.Join(err, fmt.Errorf("资产 %s 的停止回执缺少时间或归属不符", r.AssetId))
 						continue
 					}
-					if at, ok := probeAfter[r.InstanceId]; ok && !r.ObservedAt.Round(time.Microsecond).After(at) {
+					if at, ok := probeAfter[r.InstanceId]; ok && r.ObservedAt.Sub(at) <= time.Microsecond/2 {
 						delete(expected, r.InstanceId)
 						err = errors.Join(err, fmt.Errorf("资产 %s 的核对结果已过期", r.AssetId))
 						continue

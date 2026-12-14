@@ -112,7 +112,8 @@ func callLifecycle(t *testing.T, handle endpoint, actor access.Identity, id, met
 func TestStopFlowWithPostgreSQL(t *testing.T) {
 	ctx := context.Background()
 	pool := apiTestPool(t, ctx)
-	nodes := &orderNodes{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), remaining: "stopping"}
+	// Exercise a half-microsecond boundary across JSON receipts and PostgreSQL timestamps.
+	nodes := &orderNodes{at: time.Date(2026, 1, 1, 0, 0, 0, 500, time.UTC), remaining: "stopping"}
 	s := New(pool, &transport.Client{HTTP: &http.Client{Transport: nodes}}, nil)
 	admin := access.Identity{Principal: queries.Principal{ID: "operator", Kind: "user", Administrator: true}}
 	readonly := access.Identity{Principal: queries.Principal{ID: "observer", Kind: "user"}, Grants: []queries.Grant{{ScopeKind: "environment", ScopeID: "orders", Permissions: []string{"read"}}}}

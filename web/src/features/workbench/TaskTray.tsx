@@ -69,7 +69,7 @@ export function TaskTray({
   onRetry: (id: string, targets?: string[]) => void;
   opened: boolean;
   onClose: () => void;
-  canRetry: boolean;
+  canRetry: (assetId?: string) => boolean;
 }) {
   const [selected, setSelected] = useState<string>();
   const recent = operation
@@ -113,7 +113,7 @@ export function TaskTray({
                 <StopInspection
                   review={review}
                   names={assetNames}
-                  canRetry={canRetry}
+                  canRetry={review.evidence.retryTargets.every(canRetry)}
                   retrying={retrying}
                   onRetry={onRetry}
                 />
@@ -126,7 +126,7 @@ export function TaskTray({
                 </strong>
                 <Status value={shown.state} />
                 {shown.retryable &&
-                  canRetry &&
+                  canRetry() &&
                   !(scopedStop && shown.kind === "stop") && (
                     <Button
                       variant="default"

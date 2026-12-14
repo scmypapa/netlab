@@ -1572,7 +1572,7 @@ function Workbench({ id }: { id: string }) {
       <TaskTray
         opened={tasksOpened}
         onClose={() => setTasksOpened(false)}
-        canRetry={canOperate && !busy}
+        canRetry={(assetId) => !busy && allows(environment, "operate", assetId)}
         operations={workbench.operations.data ?? []}
         operation={operation}
         pagination={workbench.operations}
