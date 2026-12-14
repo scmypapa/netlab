@@ -34,13 +34,22 @@ test("停止按当前实例核对，不从任务步骤猜测，不扩大补停�
 });
 test("晚到停机观测只读恢复；任务历史保留", async ({ page }) => {
   const f = await lab(page);
+  f.env.error = "关机超时";
+  f.env.operationId = "op";
   f.setStop("running");
+  f.state.operation!.phase = "control";
   await page.goto("/environments/order");
   await page.getByRole("button", { name: "查看剩余 1 台" }).click();
   f.setStop("stopped");
+  f.state.operation!.phase = "control";
   await page.getByRole("button", { name: "重新核对" }).click();
   await expect(page.getByText("已全部停止 6/6")).toBeVisible();
   await expect(page.getByText("关机超时")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("关机超时")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "运行任务" }),
+  ).not.toContainText("失败");
   expect(f.writes).toEqual([]);
 });
 test("补停范围过期，不回退到无条件重试", async ({ page }) => {
@@ -75,7 +84,9 @@ test("单资产操作员只重试获授权的实例", async ({ page }) => {
   await page.goto("/environments/order");
   await page.getByRole("button", { name: "已确认停止 0/1" }).click();
   await page.getByRole("button", { name: "仅重试 db-02" }).click();
-  await expect.poll(() => f.writes).toEqual([
-    { path: "/operations/op/retry", body: { expectedAssetIds: ["db-02"] } },
-  ]);
+  await expect
+    .poll(() => f.writes)
+    .toEqual([
+      { path: "/operations/op/retry", body: { expectedAssetIds: ["db-02"] } },
+    ]);
 });

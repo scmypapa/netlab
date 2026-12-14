@@ -17,28 +17,30 @@ func LiveStatus(row queries.Environment) bool {
 
 // ProjectStop is shared by the detail and state endpoints. Late observations
 // change the visible status without rewriting the original operation history.
-func ProjectStop(row queries.Environment, op queries.Operation, assets []queries.ListRuntimeAssetStatesRow, mayRetry bool) (string, *api.StopProgress, error) {
+func ProjectStop(row *queries.Environment, op queries.Operation, assets []queries.ListRuntimeAssetStatesRow, mayRetry bool) (*api.StopProgress, error) {
 	current := environment.CurrentInstances(assets)
-	progress, err := StopProgress(op, row, current, mayRetry)
-	if err != nil || !LiveStatus(row) || progress == nil {
-		return row.Status, progress, err
+	progress, err := StopProgress(op, *row, current, mayRetry)
+	if err != nil || !LiveStatus(*row) || progress == nil {
+		return progress, err
 	}
-	status, err := stopRuntimeStatus(row, current, *progress)
-	return status, progress, err
+	return progress, projectStopState(row, op, current, *progress)
 }
 
-func stopRuntimeStatus(row queries.Environment, current map[string]queries.ListRuntimeAssetStatesRow, progress api.StopProgress) (string, error) {
+func projectStopState(row *queries.Environment, op queries.Operation, current map[string]queries.ListRuntimeAssetStatesRow, progress api.StopProgress) error {
 	var spec struct {
 		Assets []api.Asset `json:"assets"`
 	}
 	if err := json.Unmarshal(row.AppliedSpec, &spec); err != nil {
-		return "", err
+		return err
 	}
-	status := environment.RuntimeStatus(current, spec.Assets)
-	if status == "stopped" && len(progress.PendingAssetIds) != 0 {
-		status = "unknown"
+	row.Status = environment.RuntimeStatus(current, spec.Assets)
+	if row.Status == "stopped" && len(progress.PendingAssetIds) != 0 {
+		row.Status = "unknown"
 	}
-	return status, nil
+	if stopMayRetry(op, *row) && len(progress.ConfirmedAssetIds) > 0 && len(progress.PendingAssetIds) == 0 {
+		row.Error = nil
+	}
+	return nil
 }
 
 // ReconcileStops runs only after the observation statement commits and only
@@ -103,11 +105,14 @@ func (s Service) refreshStop(ctx context.Context, scope queries.ObservedStopScop
 		}
 	}
 	progress := p.stopProgress(op, current, false)
-	status, err := stopRuntimeStatus(row, current, progress)
-	if err != nil || status == row.Status {
+	status, detail := row.Status, row.Error
+	if err := projectStopState(&row, op, current, progress); err != nil {
 		return err
 	}
-	if err = q.FinishAuxiliaryOperation(ctx, queries.FinishAuxiliaryOperationParams{ID: row.ID, OperationID: row.OperationID, Status: status, Error: row.Error}); err != nil {
+	if row.Status == status && row.Error == detail {
+		return nil
+	}
+	if err = q.FinishAuxiliaryOperation(ctx, queries.FinishAuxiliaryOperationParams{ID: row.ID, OperationID: row.OperationID, Status: row.Status, Error: row.Error}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

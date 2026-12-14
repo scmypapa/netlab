@@ -72,7 +72,7 @@ func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request, identity
 			if readErr != nil {
 				return readErr
 			}
-			row.Status, _, err = operation.ProjectStop(row, op, assets, false)
+			_, err = operation.ProjectStop(&row, op, assets, false)
 			if err != nil {
 				return err
 			}
@@ -136,10 +136,11 @@ func (s *Server) environmentState(w http.ResponseWriter, r *http.Request, identi
 		var progress *api.StopProgress
 		retryable := operation.Retryable(identity, op, row)
 		if op.Kind == "stop" {
-			result.Status, progress, err = operation.ProjectStop(row, op, assets, retryable)
+			progress, err = operation.ProjectStop(&row, op, assets, retryable)
 			if err != nil {
 				return err
 			}
+			result.Status = row.Status
 			if op.Phase != "queued" {
 				retryable = progress != nil && len(progress.RetryAssetIds) > 0
 			}

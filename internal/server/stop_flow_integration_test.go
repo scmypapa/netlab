@@ -255,6 +255,23 @@ func TestStopFlowWithPostgreSQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if first.Error != nil {
+			t.Fatalf("late confirmation left a live environment error: %s", *first.Error)
+		}
+		// Existing installations can already have the right status and a stale error.
+		if _, err := pool.Exec(ctx, "UPDATE environments SET error='old timeout' WHERE id='orders'"); err != nil {
+			t.Fatal(err)
+		}
+		var record api.Environment
+		callLifecycle(t, s.getEnvironment, admin, "orders", "GET", "environments/orders", "", 200, &record)
+		if record.Error != nil {
+			t.Fatalf("recovered environment returned a historical failure: %s", *record.Error)
+		}
+		observe("app-01", "kvm-a", "stopped", 0)
+		first, err = s.Queries.GetEnvironment(ctx, "orders")
+		if err != nil || first.Error != nil {
+			t.Fatalf("same-state confirmation did not clear the error: %v, %v", first.Error, err)
+		}
 		observe("app-01", "kvm-a", "running", -10*time.Second)
 		observe("app-01", "kvm-a", "stopped", 0)
 		again, err := s.Queries.GetEnvironment(ctx, "orders")

@@ -98,7 +98,7 @@ func (v *VirtualMachines) Execute(ctx context.Context, env string, phase api.Nod
 				if releaseSlot != nil {
 					releaseSlot()
 				}
-				return waitVM(ctx, d, "stopped")
+				return v.waitShutdown(ctx, d)
 			}
 		}
 	case api.NodePlanPhaseForceStop:
@@ -450,22 +450,39 @@ func vmState(d *libvirt.Domain) (string, error) {
 		return "unknown", nil
 	}
 }
-func waitVM(ctx context.Context, d *libvirt.Domain, target string) (string, error) {
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-	timeout := time.NewTimer(90 * time.Second)
-	defer timeout.Stop()
+
+// Subscribe before reading the state, so a guest that exits during registration
+// is accounted for even when its last lifecycle event has already been sent.
+func (v *VirtualMachines) waitShutdown(ctx context.Context, d *libvirt.Domain) (string, error) {
+	changed := make(chan struct{}, 1)
+	callback, err := v.conn.DomainEventLifecycleRegister(d, func(*libvirt.Connect, *libvirt.Domain, *libvirt.DomainEventLifecycle) {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	if err != nil {
+		return "unknown", err
+	}
+	defer v.conn.DomainEventDeregister(callback)
+	// Leave time for the controller to inspect unresponsive guests and persist
+	// the rest of the batch before the plan RPC expires.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
 	for {
 		state, err := vmState(d)
-		if err != nil || state == target {
+		if err != nil || state == "stopped" {
 			return state, err
+		}
+		if state != "running" && state != "stopping" {
+			return state, fmt.Errorf("虚拟机关机中断，当前状态为 %s", state)
+		}
+		if ctx.Err() != nil {
+			return state, fmt.Errorf("尚未确认虚拟机关机：%w", ctx.Err())
 		}
 		select {
 		case <-ctx.Done():
-			return state, ctx.Err()
-		case <-timeout.C:
-			return state, fmt.Errorf("guest has not completed normal shutdown")
-		case <-ticker.C:
+		case <-changed:
 		}
 	}
 }
