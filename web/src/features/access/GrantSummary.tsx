@@ -41,11 +41,11 @@ export function GrantSummary({
         <span>未配置直接授权</span>
       ) : (
         <dl>
-          {grants.data.map(({ scopeKind, scopeId, permissions }, i) => (
-            <div key={scopeKind + ":" + scopeId + ":" + i}>
+          {grants.data.map(({ scopeKind, scopeId, scopeName, permissions }) => (
+            <div key={scopeKind + ":" + scopeId}>
               <dt>
                 {scopeNames[scopeKind]}
-                <code>{scopeId}</code>
+                <span>{scopeName || "已移除"}</span>
               </dt>
               <dd>
                 {permissions.map((p) => permissionLabels[p] ?? p).join("、") ||

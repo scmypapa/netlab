@@ -967,6 +967,7 @@ components:
       properties:
         scopeKind: {type: string, enum: [project, environment, asset]}
         scopeId: {type: string}
+        scopeName: {type: string, readOnly: true, description: "Project, environment or environment / asset name for direct grants", x-go-type-skip-optional-pointer: true}
         permissions: {type: array, items: {$ref: '#/components/schemas/Permission'}}
     RolePreset:
       type: object

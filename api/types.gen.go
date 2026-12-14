@@ -1875,6 +1875,9 @@ type ScopeGrant struct {
 	Permissions []Permission        `json:"permissions"`
 	ScopeId     string              `json:"scopeId"`
 	ScopeKind   ScopeGrantScopeKind `json:"scopeKind"`
+
+	// ScopeName Project, environment or environment / asset name for direct grants
+	ScopeName string `json:"scopeName,omitempty"`
 }
 
 // ScopeGrantScopeKind defines model for ScopeGrant.ScopeKind.

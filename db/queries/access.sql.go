@@ -119,6 +119,53 @@ func (q *Queries) ListEnvironmentGrants(ctx context.Context, scopeID string) ([]
 	return items, nil
 }
 
+const listNamedGrants = `-- name: ListNamedGrants :many
+SELECT g.scope_kind, g.scope_id, g.permissions,
+ COALESCE(CASE g.scope_kind
+   WHEN 'project' THEN p.name
+   WHEN 'environment' THEN e.name
+   WHEN 'asset' THEN e.name || ' / ' || (
+     SELECT a->>'name' FROM jsonb_array_elements(COALESCE(e.applied_spec,e.spec)->'assets') AS a
+     WHERE a->>'id'=split_part(g.scope_id,'/',2))
+ END,'')::text AS scope_name
+FROM grants g
+LEFT JOIN projects p ON g.scope_kind='project' AND p.id=g.scope_id
+LEFT JOIN environments e ON g.scope_kind IN ('environment','asset') AND e.id=split_part(g.scope_id,'/',1)
+WHERE g.principal_id=$1 ORDER BY g.scope_kind,scope_name,g.scope_id
+`
+
+type ListNamedGrantsRow struct {
+	ScopeKind   string
+	ScopeID     string
+	Permissions []string
+	ScopeName   string
+}
+
+func (q *Queries) ListNamedGrants(ctx context.Context, principalID string) ([]ListNamedGrantsRow, error) {
+	rows, err := q.db.Query(ctx, listNamedGrants, principalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamedGrantsRow{}
+	for rows.Next() {
+		var i ListNamedGrantsRow
+		if err := rows.Scan(
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.Permissions,
+			&i.ScopeName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrincipals = `-- name: ListPrincipals :many
 SELECT p.id,p.name,p.kind,p.administrator,p.disabled,p.created_at,
  (SELECT max(c.expires_at) FROM credentials c WHERE c.principal_id=p.id AND p.kind='token')::timestamptz AS expires_at FROM principals p
