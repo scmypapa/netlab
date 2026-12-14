@@ -32,41 +32,41 @@ export function networkOptions(
   });
 }
 
-function addressBits(address: string): string | undefined {
-  if (!address.includes(":"))
-    return /^\d+\.\d+\.\d+\.\d+$/.test(address)
-      ? address
-          .split(".")
-          .map((part) => Number(part).toString(2).padStart(8, "0"))
-          .join("")
-      : undefined;
-  const halves = address.split("::").map((half) =>
-    half
-      ? half.split(":").flatMap((part) => {
-          if (!part.includes(".")) return [part];
-          const value = part
-            .split(".")
-            .reduce((total, byte) => total * 256 + Number(byte), 0);
-          return [
-            Math.floor(value / 65536).toString(16),
-            (value % 65536).toString(16),
-          ];
-        })
-      : [],
-  );
-  const words =
-    halves.length === 1
-      ? halves[0]
-      : [
-          ...halves[0],
-          ...Array(8 - halves[0].length - halves[1].length).fill("0"),
-          ...halves[1],
-        ];
-  return words.length === 8
-    ? words
-        .map((word) => parseInt(word, 16).toString(2).padStart(16, "0"))
-        .join("")
-    : undefined;
+// Decode addresses rather than comparing their spelling: compressed IPv6 forms
+// and dotted suffixes can denote the same peer. Parsing a URL does no I/O.
+export function addressBits(address: string): string | undefined {
+  if (!address.includes(":")) {
+    const parts = address.split(".");
+    if (
+      parts.length !== 4 ||
+      parts.some(
+        (part) => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255,
+      )
+    )
+      return;
+    return parts
+      .map((part) => Number(part).toString(2).padStart(8, "0"))
+      .join("");
+  }
+  if (!/^[0-9a-fA-F:.]+$/.test(address)) return;
+  try {
+    const normalized = new URL("http://[" + address + "]").hostname.slice(
+      1,
+      -1,
+    );
+    const [start, end] = normalized.split("::");
+    const first = start ? start.split(":") : [],
+      last = end ? end.split(":") : [];
+    return [
+      ...first,
+      ...Array(8 - first.length - last.length).fill("0"),
+      ...last,
+    ]
+      .map((word) => Number.parseInt(word, 16).toString(2).padStart(16, "0"))
+      .join("");
+  } catch {
+    return;
+  }
 }
 
 export function networkContains(cidr: string, address: string) {

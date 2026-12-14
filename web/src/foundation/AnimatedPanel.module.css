@@ -1,6 +1,9 @@
 .slot {
   display: flex;
   justify-content: flex-end;
+  /* Only clip the moving reveal. The page and the inspector's own scrolling
+     remain independent of the short slide on the inner element. */
+  overflow: clip;
   flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
@@ -9,7 +12,7 @@
   display: flex;
   flex-shrink: 0;
   width: max-content;
-  padding-left: 16px;
+  padding-left: var(--panel-gap, 16px);
 }
 @media (max-width: 760px) {
   .slot {

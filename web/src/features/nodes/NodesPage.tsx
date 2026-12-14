@@ -1,7 +1,8 @@
+import { CatalogSearch } from "../../foundation/CatalogSearch";
 import { Button, Drawer, Modal, TextInput, Tabs } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@mantine/hooks";
-import { Cpu, Plus, Search } from "lucide-react";
+import { Cpu, Plus } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, type Node } from "../../api/client";
@@ -92,13 +93,7 @@ export function NodesPage() {
       ) : (
         <>
           <div className="collection-toolbar">
-            <TextInput
-              aria-label="搜索节点"
-              placeholder="搜索节点"
-              leftSection={<Search size={16} />}
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-            />
+            <CatalogSearch label="搜索节点" value={query} onChange={setQuery} />
             <Button
               leftSection={<Plus size={16} />}
               onClick={() => setAdding(true)}
@@ -110,12 +105,17 @@ export function NodesPage() {
           {nodes.isPending ? (
             <Loading />
           ) : items.length ? (
-            <NodeInventory nodes={items} onSelect={setSelected} />
+            <NodeInventory
+              nodeListCurrent={!nodes.isError}
+              nodes={items}
+              onSelect={setSelected}
+            />
           ) : (
             !nodes.error && (
               <Empty
                 icon={<Cpu size={30} />}
                 title={query ? "没有匹配的节点" : "暂无计算节点"}
+                clearFilters={query ? () => setQuery("") : undefined}
                 action={!query ? "接入节点" : undefined}
                 onAction={() => setAdding(true)}
               />
@@ -137,7 +137,7 @@ export function NodesPage() {
             <div className={styles.drawerHeader}>
               <div>
                 <strong>
-                  {selected.capacity.cpu} 核 ·{" "}
+                  {selected.capacity.cpu} 个逻辑 CPU ·{" "}
                   {memory(selected.capacity.memoryMiB)} 内存 ·{" "}
                   {selected.capacity.diskGiB} GiB 默认存储
                 </strong>

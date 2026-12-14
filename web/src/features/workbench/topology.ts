@@ -1,6 +1,6 @@
 import { randomUUID } from "../../foundation/id";
 import type { Edge, Node, XYPosition } from "@xyflow/react";
-import type { EnvironmentSpec, Template } from "../../api/client";
+import type { EnvironmentSpec, Template, Asset } from "../../api/client";
 import type { ELK } from "elkjs/lib/elk-api";
 import { layoutTopology } from "./topologyLayout";
 
@@ -21,6 +21,8 @@ export type TopologyData = {
   state: string;
   color: string;
   count?: number;
+  interfaces?: Asset["interfaces"];
+  bridge?: boolean;
 };
 export type TopologyNode = Node<TopologyData, "asset" | "network" | "router">;
 
@@ -85,6 +87,7 @@ export async function topology(
       position: { x: 0, y: 0 },
       data: {
         label: asset.name,
+        interfaces: asset.interfaces,
         secondary:
           asset.interfaces.find((item) => item.primary)?.address ||
           asset.interfaces[0]?.address ||
@@ -125,6 +128,7 @@ export async function topology(
         },
         data: {
           assetId: asset.id,
+          index: asset.interfaces.indexOf(item),
           networkId: item.networkId,
           address: item.address,
         },
@@ -165,11 +169,8 @@ export async function topology(
       }),
     ),
   );
-  const { positions, dimensions, parents, paths } = await layoutTopology(
-    nodes,
-    edges,
-    engine,
-  );
+  const { positions, dimensions, parents, paths, bridge } =
+    await layoutTopology(nodes, edges, engine);
   const absolute = positions;
   const arranged = nodes.map((node) => {
     const parentId = parents.get(node.id),
@@ -178,11 +179,16 @@ export async function topology(
     const size = dimensions.get(node.id);
     return {
       ...node,
+      data: { ...node.data, bridge: node.id === bridge },
       parentId,
       position: parent
         ? { x: point.x - parent.x, y: point.y - parent.y }
         : point,
-      ...(size && { style: { width: size.width, height: size.height } }),
+      ...(size && {
+        initialWidth: size.width,
+        initialHeight: size.height,
+        style: { width: size.width, height: size.height },
+      }),
     };
   });
   const side = (id: string, point: XYPosition) => {

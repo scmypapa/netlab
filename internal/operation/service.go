@@ -130,6 +130,22 @@ func Readable(identity access.Identity, row queries.Operation, runtime queries.E
 }
 
 func (s Service) Retry(ctx context.Context, identity access.Identity, id string) (api.Operation, error) {
+	return s.RetryWithExpectation(ctx, identity, id, nil)
+}
+
+func (s Service) RetryWithExpectation(ctx context.Context, identity access.Identity, id string, request *api.StopRetryRequest) (api.Operation, error) {
+	if request != nil {
+		seen := map[string]bool{}
+		for _, asset := range request.ExpectedAssetIds {
+			if asset == "" || seen[asset] {
+				return api.Operation{}, environment.Invalid("请提供不重复的停止目标")
+			}
+			seen[asset] = true
+		}
+		if len(seen) == 0 {
+			return api.Operation{}, environment.Invalid("请选择待补停的资产")
+		}
+	}
 	row, err := s.Queries.GetOperation(ctx, id)
 	if err != nil {
 		return api.Operation{}, err
@@ -163,6 +179,9 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 	if err != nil {
 		return api.Operation{}, err
 	}
+	if request != nil && (row.Kind != "stop" || row.ScopeKind != "environment" || row.Phase == "queued") {
+		return api.Operation{}, environment.ErrConflict
+	}
 	if row.State == "queued" || row.State == "running" {
 		if row.Kind == "refresh-network" {
 			return environment.Operation(row)
@@ -187,6 +206,10 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 	if row.State != "failed" && row.State != "partially_applied" {
 		return api.Operation{}, environment.Invalid("当前任务不需要重试")
 	}
+	var p Payload
+	if err = json.Unmarshal(row.Payload, &p); err != nil {
+		return api.Operation{}, err
+	}
 	revision := row.ExpectedRevision
 	if row.ScopeKind == "environment" {
 		e, readErr := q.LockEnvironment(ctx, *row.EnvironmentID)
@@ -198,6 +221,22 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 		}
 		if row.Kind == "refresh-network" {
 			if err = environment.RequireIdle(ctx, q, e.ID); err != nil {
+				return api.Operation{}, err
+			}
+		}
+		if row.Kind == "stop" && row.Phase != "queued" {
+			asset := ""
+			if row.AssetID != nil {
+				asset = *row.AssetID
+			}
+			if err = authorizedOperation(identity, row, e, asset); err != nil {
+				return api.Operation{}, err
+			}
+			rows, readErr := q.ListRuntimeAssetStates(ctx, e.ID)
+			if readErr != nil {
+				return api.Operation{}, readErr
+			}
+			if err = p.planStopRetry(row, e, rows, request); err != nil {
 				return api.Operation{}, err
 			}
 		}
@@ -270,10 +309,6 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 			return api.Operation{}, err
 		}
 	}
-	var p Payload
-	if err = json.Unmarshal(row.Payload, &p); err != nil {
-		return api.Operation{}, err
-	}
 	if row.Kind == "change" {
 		assets := append([]api.Asset{}, p.Spec.Assets...)
 		if p.BeforeSpec != nil {
@@ -314,6 +349,9 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 		}
 	}
 	phase := row.Phase
+	if row.Kind == "stop" && p.Stop != nil {
+		phase = "control"
+	}
 	if restoresData(row.Kind) && p.BackupID != nil {
 		backup, err := q.LockBackup(ctx, *p.BackupID)
 		if err != nil {
@@ -347,7 +385,7 @@ func (s Service) Retry(ctx context.Context, identity access.Identity, id string)
 			p.Migration = &Migration{RequestedNode: p.Migration.RequestedNode, RequestedPool: p.Migration.RequestedPool}
 			p.Recovery = nil
 		}
-		p = Payload{Spec: p.Spec, BeforeStatus: p.BeforeStatus, Template: p.Template, TemplateCredentials: p.TemplateCredentials, TemplateCapture: p.TemplateCapture, BeforeSpec: p.BeforeSpec, VPNChange: p.VPNChange, StoragePool: p.StoragePool, StorageDevice: p.StorageDevice, CephDevices: p.CephDevices, CephReplicas: p.CephReplicas, CephJoinNodes: p.CephJoinNodes, Recovery: p.Recovery, Run: p.Run, BackupID: p.BackupID, BackupInitialize: p.BackupInitialize, Migration: p.Migration, Volume: p.Volume, VolumeNode: p.VolumeNode}
+		p = Payload{Spec: p.Spec, ImpactID: p.ImpactID, BeforeStatus: p.BeforeStatus, Template: p.Template, TemplateCredentials: p.TemplateCredentials, TemplateCapture: p.TemplateCapture, BeforeSpec: p.BeforeSpec, VPNChange: p.VPNChange, StoragePool: p.StoragePool, StorageDevice: p.StorageDevice, CephDevices: p.CephDevices, CephReplicas: p.CephReplicas, CephJoinNodes: p.CephJoinNodes, Recovery: p.Recovery, Run: p.Run, BackupID: p.BackupID, BackupInitialize: p.BackupInitialize, Migration: p.Migration, Volume: p.Volume, VolumeNode: p.VolumeNode}
 		phase = "queued"
 	}
 	raw, err := json.Marshal(p)

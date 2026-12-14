@@ -1,0 +1,496 @@
+.stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  isolation: isolate;
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+  container-type: size;
+  --deck-height: 142px;
+  --head-height: 64px;
+  --stage-size: min(96cqh, 87cqw, 706px);
+}
+.stage::before {
+  position: absolute;
+  content: "";
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(
+      ellipse at 50% 48%,
+      color-mix(in srgb, var(--accent-soft) 44%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(ellipse at 50% 37%, var(--surface), transparent 68%),
+    linear-gradient(
+      174deg,
+      transparent 32%,
+      color-mix(in srgb, var(--strong-line) 26%, transparent)
+    );
+}
+.stage button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  outline-offset: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+.stage button:disabled {
+  cursor: default;
+}
+.stage button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+.exhibit {
+  position: absolute;
+  inset: var(--head-height) 0 var(--deck-height);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.modelPosition {
+  /* Isolate the single active model and turntable, not the scene or
+     thumbnails. Unmounting the showcase frees this compositing hint. */
+  transform-style: preserve-3d;
+  isolation: isolate;
+  will-change: transform;
+  width: var(--stage-size);
+  position: relative;
+  aspect-ratio: 1;
+}
+.body {
+  position: relative;
+}
+.body,
+.body > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+.stage .hit {
+  pointer-events: auto;
+  position: absolute;
+  inset: 10% 16%;
+  cursor: grab;
+  border-radius: 22%;
+}
+.stage .hit:focus-visible {
+  outline-offset: 8px;
+}
+.backdrop:active,
+.backdrop:active .hit {
+  cursor: grabbing;
+}
+.orbit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  --foot: #1b304b;
+  --edge-dark: #73849a;
+  --edge-mid: #c1cfe0;
+  --edge-light: #f8fbff;
+  --plate-light: #f8fbff;
+  --plate-mid: #e8eef7;
+  --plate-shadow: #dbe4f2;
+}
+:global(html[data-mantine-color-scheme="dark"]) .orbit {
+  --foot: #020712;
+  --edge-dark: #091322;
+  --edge-mid: #3c516c;
+  --edge-light: #8198b4;
+  --plate-light: #3e526e;
+  --plate-mid: #263b55;
+  --plate-shadow: #1a2d44;
+}
+.rim,
+.highlight,
+.ticks,
+.major,
+.index {
+  fill: none;
+}
+.rim {
+  stroke: var(--edge-dark);
+  stroke-width: 0.2;
+  opacity: 0.65;
+}
+.highlight {
+  stroke: var(--edge-light);
+  stroke-width: 0.4;
+}
+.ticks,
+.major {
+  stroke: var(--sub);
+  stroke-width: 0.93;
+  opacity: 0.38;
+}
+.major {
+  stroke-width: 1.56;
+  opacity: 0.65;
+}
+.index {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-width: 0.94;
+}
+.marker {
+  fill: var(--accent);
+}
+.backdrop:active .rim,
+.backdrop:focus-visible .rim {
+  stroke: var(--accent);
+  stroke-width: 0.36;
+}
+.cube {
+  width: 26px;
+  height: 26px;
+  stroke: var(--sub);
+  stroke-linejoin: round;
+  stroke-width: 1.05;
+  fill: var(--surface);
+}
+.cube [data-main="false"] {
+  fill: var(--accent-soft);
+}
+.cube [data-main="true"] {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.head {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.back,
+.turn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+.head button,
+.deck > button {
+  min-width: 40px;
+  min-height: 40px;
+  color: var(--sub);
+}
+.head button:disabled,
+.deck > button:disabled {
+  opacity: 0.42;
+}
+.head button:not(:disabled):hover,
+.deck > button:not(:disabled):hover {
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 1px 4px #1018280d;
+}
+.head .back button:first-child {
+  gap: 10px;
+  color: var(--text);
+  font: 550 14px/20px var(--font-ui);
+  padding: 0 10px;
+}
+.head .back button + button,
+.head .turn .expand {
+  margin-left: 12px;
+  position: relative;
+}
+.head .back button + button::before,
+.head .turn .expand::before {
+  position: absolute;
+  content: "";
+  left: -8px;
+  width: 1px;
+  height: 18px;
+  background: var(--strong-line);
+}
+.deck,
+.single {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: clamp(20px, 5cqh, 48px);
+}
+.single {
+  font: 600 18px/26px var(--font-ui);
+}
+.deck {
+  width: max-content;
+  max-width: calc(100% - 40px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rail {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 8px 4px;
+  max-width: 100%;
+  min-width: 0;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 4px,
+    #000 calc(100% - 4px),
+    transparent
+  );
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+.rail button {
+  position: relative;
+  height: 82px;
+  width: 92px;
+  flex: 0 0 auto;
+  gap: 5px;
+  flex-direction: column;
+  color: var(--sub);
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+  scroll-snap-align: center;
+}
+.rail button svg {
+  width: 46px;
+  height: 46px;
+  transition: transform 185ms ease-out;
+}
+.rail button span {
+  font: 520 13px/18px var(--font-ui);
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: calc(100% - 12px);
+  text-overflow: ellipsis;
+}
+.rail button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 54%, transparent);
+  box-shadow: 0 3px 6px #102f5410;
+}
+.rail button[aria-pressed="true"] span {
+  font-weight: 650;
+}
+.rail button:not(:disabled):hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+.rail button:not(:disabled):hover svg {
+  transform: translateY(-3px);
+}
+.rail button[data-affected="true"] {
+  border-color: color-mix(in srgb, var(--warning) 42%, transparent);
+}
+.rail button[data-related="true"] {
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+}
+.rail b {
+  position: absolute;
+  color: var(--warning);
+  background: var(--surface);
+  font: 600 11px/15px var(--font-ui);
+  top: 1px;
+  right: 2px;
+  padding: 1px 3px;
+}
+:global(html[data-mantine-color-scheme="dark"]) .stage::before {
+  background:
+    radial-gradient(ellipse at 50% 38%, #284261b0, transparent 63%),
+    linear-gradient(180deg, #111b2ac4, #09111cc7);
+}
+@container (max-width:790px) {
+  .deck {
+    max-width: calc(100% - 20px);
+    gap: 6px;
+  }
+  .rail {
+    gap: 4px;
+  }
+  .rail button {
+    width: 78px;
+  }
+  .head {
+    inset: 12px 12px auto;
+  }
+}
+@container (max-width:530px) or (max-height:580px) {
+  .backdrop {
+    --head-height: 50px;
+    --deck-height: 96px;
+    --stage-size: min(91cqh, 85cqw, 505px);
+  }
+  .head {
+    inset: 8px 8px auto;
+  }
+  .head button {
+    min-width: 38px;
+  }
+  .head .back button:first-child {
+    padding: 0 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .head .back button + button,
+  .head .turn .expand {
+    margin-left: 6px;
+  }
+  .deck {
+    bottom: 10px;
+    gap: 0;
+    max-width: calc(100% - 8px);
+  }
+  .deck > button {
+    min-width: 36px;
+  }
+  .rail button {
+    width: 68px;
+    height: 64px;
+    gap: 2px;
+  }
+  .rail button svg {
+    width: 32px;
+    height: 32px;
+  }
+  .rail button span {
+    font-size: 12px;
+  }
+  .ticks {
+    stroke-width: 1.15;
+  }
+  .rim {
+    stroke-width: 0.38;
+  }
+  .index {
+    stroke-width: 0.95;
+  }
+}
+@container (max-width:365px) {
+  .head .back button:first-child span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage::before {
+    animation: light 0.34s ease-out both;
+  }
+  .orbit {
+    animation: place 0.38s 0.08s ease-out both;
+  }
+  .head {
+    animation: light 0.2s 0.06s ease-out both;
+  }
+  .deck {
+    animation: rail 0.32s 0.06s cubic-bezier(0.2, 0.78, 0.3, 1) both;
+  }
+  .stage[data-exit="true"]::before,
+  .stage[data-exit="true"] :is(.head, .deck, .single, .orbit) {
+    animation: light 0.18s reverse ease-in both;
+  }
+}
+@keyframes light {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes rail {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes place {
+  from {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Apply the lens and its projected geometry together. Even a nominal
+     0.01 ms transition can leave the platter at the previous elevation. */
+  .modelPosition,
+  .modelPosition svg * {
+    transition: none !important;
+  }
+  .rail button,
+  .rail button svg {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage[data-exit="false"] .index {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: arrive 0.36s 0.1s cubic-bezier(0.2, 0.72, 0.3, 1) both;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: scaleX(0.08);
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+}
+@container (max-width:530px) {
+  /* Odd visible counts keep both ends of a centered choice legible. */
+  .rail {
+    --thumb: clamp(62px, 22cqw, 86px);
+    max-width: calc(3 * var(--thumb) + 16px);
+    scroll-padding-inline: 4px;
+  }
+  .rail button {
+    width: var(--thumb);
+  }
+  .stage[data-folded="true"] .backdrop {
+    --stage-size: min(92cqh, 94cqw, 570px);
+  }
+}

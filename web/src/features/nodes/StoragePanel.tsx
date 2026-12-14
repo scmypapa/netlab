@@ -1,11 +1,17 @@
 import {
+  CapacityDetail,
+  PoolLevel,
+  physicalSpace,
+  storageSize,
+} from "./PoolLevel";
+import { CatalogMark } from "../../foundation/CatalogMark";
+import {
   Badge,
   Button,
   Menu,
   Modal,
   MultiSelect,
   PasswordInput,
-  Progress,
   SegmentedControl,
   Select,
   Tabs,
@@ -50,6 +56,7 @@ export function StoragePanel() {
   const [selected, setSelected] = useState<string | undefined>(
     search.get("pool") ?? undefined,
   );
+  useEffect(() => setSelected(search.get("pool") ?? undefined), [search]);
   const [adding, setAdding] = useState(false);
   const [disks, setDisks] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -209,22 +216,25 @@ export function StoragePanel() {
                 onClick={() => setSelected(pool.id)}
                 className={`${styles.pool} ${active?.id === pool.id ? styles.selected : ""}`}
               >
-                <span className={styles.label}>
-                  {pool.driver === "rbd" ? (
-                    <Database size={17} />
-                  ) : (
-                    <HardDrive size={17} />
-                  )}
+                <CatalogMark kind="storage" size={36} />
+                <span className={styles.poolTitle}>
                   <strong>{pool.default ? "本地存储" : pool.name}</strong>
-                </span>
-                <span className={styles.meta}>
-                  {pool.driver === "rbd"
-                    ? pool.managed
-                      ? "自动 Ceph"
-                      : "外部 Ceph"
-                    : nodes.data?.find((n) => n.id === pool.nodeIds[0])?.name}
+                  <span className={styles.meta}>
+                    {pool.driver === "rbd"
+                      ? pool.managed
+                        ? "自动 Ceph"
+                        : "外部 Ceph"
+                      : nodes.data?.find((n) => n.id === pool.nodeIds[0])?.name}
+                  </span>
                 </span>
                 <Status value={poolStatus(pool)} />
+                <PoolLevel
+                  info={
+                    !pools.isError && poolStatus(pool) === "ready"
+                      ? pool.storage
+                      : undefined
+                  }
+                />
               </button>
             ))}
           </div>
@@ -282,54 +292,17 @@ export function StoragePanel() {
                     <span>存储任务</span>
                   </div>
                 )}
-              {active.storage && (
-                <>
-                  <div className={styles.metrics}>
-                    <div>
-                      <strong>
-                        {Math.floor(
-                          (active.storage.capacityBytes -
-                            active.storage.availableBytes) /
-                            2 ** 30,
-                        )}{" "}
-                        GiB
-                      </strong>
-                      <span>实际使用</span>
-                    </div>
-                    <div>
-                      <strong>
-                        {Math.floor(active.storage.availableBytes / 2 ** 30)}{" "}
-                        GiB
-                      </strong>
-                      <span>可用空间</span>
-                    </div>
-                    <div>
-                      <strong>
-                        {Math.floor(active.storage.capacityBytes / 2 ** 30)} GiB
-                      </strong>
-                      <span>总容量</span>
-                    </div>
-                  </div>
-                  <Progress
-                    aria-label="存储使用率"
-                    value={
-                      100 *
-                      (1 -
-                        active.storage.availableBytes /
-                          active.storage.capacityBytes)
-                    }
-                    size={5}
-                    mb="lg"
-                  />
-                </>
-              )}
+              <CapacityDetail
+                pool={active}
+                active={!pools.isError && poolStatus(active) === "ready"}
+              />
               <Tabs
                 defaultValue="overview"
                 key={active.id}
                 mt="lg"
                 keepMounted={false}
               >
-                <Tabs.List>
+                <Tabs.List className={styles.tabs}>
                   <Tabs.Tab value="overview">概览</Tabs.Tab>
                   <Tabs.Tab value="assets">环境磁盘</Tabs.Tab>
                   <Tabs.Tab value="volumes">持久卷</Tabs.Tab>
@@ -653,8 +626,11 @@ export function NodeStorageSummary({ node }: { node: Node }) {
               >
                 <strong>{pool.default ? "本地存储" : pool.name}</strong>
                 <span>
-                  {pool.storage
-                    ? `${Math.floor(pool.storage.availableBytes / 2 ** 30)} GiB 可用`
+                  {!pools.isError &&
+                  poolStatus(pool) === "ready" &&
+                  pool.storage &&
+                  physicalSpace(pool.storage)
+                    ? `${storageSize(pool.storage.availableBytes)} 可用`
                     : "容量暂不可用"}
                 </span>
                 <Status value={poolStatus(pool)} />

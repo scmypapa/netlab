@@ -101,7 +101,7 @@ test("环境占用包含基础镜像，波浪条展示动态可用空间", async
       name: "环境占用 3.7 GiB，查看存储详情",
       exact: true,
     }),
-  ).toHaveCSS("background-color", "rgb(34, 35, 38)");
+  ).toHaveCSS("background-color", "rgb(23, 34, 49)");
   await page.screenshot({
     path: test.info().outputPath("environment-storage-dark.png"),
     animations: "disabled",
@@ -233,11 +233,23 @@ test("文件工作区切换视图时退出，目录操作保留键盘入口", as
     .locator("label")
     .click();
   await expect(files).toHaveCount(0);
+  await expect(page).toHaveURL(/\/environments\/env$/);
+  // The route URL changes before React commits the new workspace. The
+  // outgoing file view can still contain a checked “资产” radio at this point.
+  await expect(page.getByLabel("拓扑画布", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("radio", { name: "拓扑", exact: true }),
+  ).toBeChecked();
   await page
+    .getByRole("radiogroup", { name: "工作区视图" })
     .getByRole("radio", { name: "资产", exact: true })
     .locator("..")
     .locator("label")
     .click();
+  await expect(page).toHaveURL(/\/environments\/env\?view=assets$/);
+  await expect(
+    page.getByRole("textbox", { name: "查找资产", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "关闭对象详情", exact: true }).click();
   await page
     .getByRole("textbox", { name: "查找资产", exact: true })
@@ -634,7 +646,7 @@ test("资产迁移选择节点并提交原运行修订", async ({ page }) => {
 });
 
 test("资产附加持久卷，容量取自目录并通过现有草稿提交", async ({ page }) => {
-  const calls = await fixture(page);
+  await fixture(page);
   await page.route("**/api/v1/volumes", (route) =>
     route.fulfill({
       json: [
@@ -678,10 +690,13 @@ test("资产附加持久卷，容量取自目录并通过现有草稿提交", as
     ).toBeLessThanOrEqual(width);
   }
   await editor.getByRole("button", { name: "更新资产", exact: true }).click();
+  const saved = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      new URL(request.url()).pathname === "/api/v1/environments/env/draft",
+  );
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
-  expect(
-    calls.find((call) => call.path.endsWith("/draft"))?.body,
-  ).toMatchObject({
+  expect((await saved).postDataJSON()).toMatchObject({
     spec: {
       assets: [
         expect.objectContaining({
@@ -1277,8 +1292,11 @@ test("设计迁移：手动选择不移画布，定位器和属性栏保持稳�
     name: "连接方式",
     exact: true,
   });
-  await expect(primaryButton).toHaveCSS("background-color", "rgb(23, 32, 28)");
-  await expect(connectionMenu).toHaveCSS("background-color", "rgb(23, 32, 28)");
+  await expect(primaryButton).toHaveCSS("background-color", "rgb(23, 92, 211)");
+  await expect(connectionMenu).toHaveCSS(
+    "background-color",
+    "rgb(23, 92, 211)",
+  );
   await expect(viewport).toHaveAttribute("style", before!);
   await windows.click();
   await expect(inspector).toContainText("windows-01");
@@ -1741,6 +1759,9 @@ test("asset creation carries template resources and optional guest configuration
     .fill("ssh-ed25519 fixture-public-key");
   await drawer.getByRole("button", { name: "添加到环境", exact: true }).click();
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect
+    .poll(() => calls.some((call) => call.path.endsWith("/draft")))
+    .toBe(true);
   const draft = calls.find((call) => call.path.endsWith("/draft"))?.body as {
     spec: { assets: Record<string, unknown>[] };
   };
@@ -2475,7 +2496,7 @@ test("asset read permission does not expose service management", async ({
 test("external LAN editor reads live interfaces and preserves the LAN gateway", async ({
   page,
 }) => {
-  const calls = await fixture(page);
+  await fixture(page);
   await page.goto("/environments/env");
   await page.getByRole("button", { name: "调整环境", exact: true }).click();
   await page
@@ -2523,10 +2544,13 @@ test("external LAN editor reads live interfaces and preserves the LAN gateway", 
     await editor.evaluate((element) => element.scrollWidth),
   ).toBeLessThanOrEqual(1366);
   await editor.getByRole("button", { name: "保存", exact: true }).click();
+  const saved = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      new URL(request.url()).pathname === "/api/v1/environments/env/draft",
+  );
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
-  expect(
-    calls.find((call) => call.path.endsWith("/draft"))?.body,
-  ).toMatchObject({
+  expect((await saved).postDataJSON()).toMatchObject({
     spec: {
       networks: [
         {

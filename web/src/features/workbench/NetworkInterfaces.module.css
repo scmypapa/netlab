@@ -1,0 +1,353 @@
+.interfaces,
+.confirm {
+  padding: 24px 0 16px;
+  min-width: 0;
+}
+.interfaces
+  button:not(:global(.mantine-Button-root), :global(.mantine-ActionIcon-root)),
+.interfaces summary {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 20px;
+  font-size: 14px;
+  min-height: 32px;
+  text-align: left;
+  padding: 0;
+}
+.interfaces code,
+.confirm code {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.heading,
+.address,
+.expanded,
+.commands,
+.diff,
+.meta,
+.confirmButtons,
+.description,
+.dependents button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.heading {
+  margin-bottom: 12px;
+}
+.heading h3,
+.confirm h3,
+.interfaces summary {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.interfaces button.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 550;
+}
+.interfaces button.link:hover,
+.interfaces button.cidr:hover,
+.interfaces button.code:hover {
+  text-decoration: underline;
+}
+.row {
+  position: relative;
+  padding: 12px 0 16px;
+  min-width: 0;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row[data-active="true"] {
+  margin: 6px -10px;
+  padding: 12px 10px 16px;
+  background: color-mix(in srgb, var(--wire) 10%, var(--surface));
+  border-radius: 8px;
+  border: 0;
+  animation: focus 0.18s ease-out;
+}
+.row[data-active="true"] + .row {
+  border: 0;
+}
+.row[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--wire);
+}
+.head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+.head :is(code, span) {
+  flex-shrink: 0;
+}
+.head code {
+  padding-right: 12px;
+  margin-right: 4px;
+  border-right: 1px solid var(--strong-line);
+  line-height: 16px;
+}
+.head span:not(.dot) {
+  color: var(--muted);
+}
+.head strong {
+  margin-left: auto;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wire);
+}
+.head[aria-expanded="true"] :is(strong, code, svg) {
+  color: var(--wire);
+}
+.head[aria-expanded="true"] svg,
+.interfaces details[open] summary > svg {
+  transform: rotate(180deg);
+}
+.address {
+  margin-top: 4px;
+}
+.interfaces button.code {
+  font: 500 18px/24px var(--font-mono);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1;
+}
+.expanded {
+  margin-top: 8px;
+}
+.interfaces button.cidr {
+  font: 400 14px/20px var(--font-mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.form,
+.confirm {
+  scroll-margin-block: 12px;
+}
+.form {
+  margin-top: 6px;
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 42px;
+}
+.field > code {
+  color: var(--muted);
+  flex: 1 0 90px;
+}
+.field > svg,
+.description {
+  color: var(--muted);
+}
+.input {
+  flex: 1 1 160px;
+  position: relative;
+  min-width: 0;
+}
+.input input {
+  padding: 8px 32px 8px 10px;
+  width: 100%;
+  height: 42px;
+  font: 500 16px/24px var(--font-mono);
+  color: var(--text);
+  border: 1px solid var(--strong-line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.input input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.input input[aria-invalid="true"] {
+  outline-color: var(--negative);
+}
+.input svg {
+  position: absolute;
+  right: 10px;
+  top: 14px;
+  color: var(--positive);
+}
+.input .spinner {
+  animation: spin 1s linear infinite;
+  color: var(--muted);
+}
+.notice {
+  min-height: 24px;
+  margin: 6px 0;
+  color: var(--negative);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.commands button:first-child {
+  margin-right: auto;
+}
+.commands button:last-child {
+  min-width: 88px;
+}
+.commands button:last-child:enabled,
+.confirmButtons button:last-child:enabled {
+  background: var(--action);
+  color: white;
+  border-color: var(--action);
+}
+.commands button:last-child:enabled:hover,
+.confirmButtons button:last-child:enabled:hover {
+  filter: brightness(0.92);
+}
+.interfaces details,
+.dependents {
+  padding: 16px 0 12px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.interfaces summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.interfaces summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.meta {
+  width: 100%;
+  color: var(--muted);
+  margin-top: 12px;
+}
+.dependents {
+  animation: focus 0.18s ease-out;
+}
+.dependents strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 550;
+  margin-bottom: 10px;
+}
+.dependents strong svg {
+  color: var(--warning);
+}
+.dependents button {
+  position: relative;
+  width: calc(100% - 32px);
+  margin-left: 32px;
+  overflow-wrap: anywhere;
+  min-height: 40px;
+}
+.dependents button::before {
+  content: "";
+  position: absolute;
+  left: -25px;
+  top: -16px;
+  width: 18px;
+  height: 32px;
+  border-left: 1px dashed var(--warning);
+  border-bottom: 1px dashed var(--warning);
+}
+.dependents button:is(:hover, :focus-visible) {
+  color: var(--warning);
+}
+.confirm {
+  animation: focus 0.18s ease-out;
+}
+.confirm h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  line-height: 28px;
+}
+.confirm h3 svg {
+  color: var(--warning);
+}
+.description {
+  justify-content: flex-start;
+  margin: 24px 0 12px;
+}
+.diff {
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.diff code {
+  font-size: 16px;
+}
+.diff code:last-child {
+  color: var(--accent);
+}
+.change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.change strong {
+  font-size: 15px;
+  font-weight: 550;
+}
+.change span {
+  color: var(--muted);
+}
+.change p {
+  grid-column: 1/-1;
+  margin: 0;
+  color: var(--warning);
+}
+.confirmButtons {
+  margin-top: 24px;
+  gap: 12px;
+}
+.confirmButtons button {
+  flex: 1;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes focus {
+  from {
+    opacity: 0.62;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .interfaces *,
+  .row[data-active="true"],
+  .input .spinner,
+  .confirm {
+    animation: none !important;
+    transition: none !important;
+  }
+}

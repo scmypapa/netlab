@@ -17,7 +17,20 @@ export function StorageUsage({
   const [opened, setOpened] = useState(false);
   const usage = useQuery({
     queryKey: ["environment-storage", id, revision],
-    queryFn: ({ signal }) => api.environmentStorage(id, signal),
+    queryFn: async ({ signal }) => {
+      const storage = await api.environmentStorage(id, signal);
+      // Storage is ancillary. A missing or partial sample must not take the
+      // topology and its operational controls down with it.
+      if (
+        !Number.isFinite(storage?.bytes) ||
+        !Number.isFinite(storage.baseBytes) ||
+        !Array.isArray(storage.locations) ||
+        storage.locations.some((l) => !Array.isArray(l?.environments))
+      ) {
+        throw new Error("未能读取存储占用");
+      }
+      return storage;
+    },
     staleTime: 60_000,
     refetchInterval: opened ? 60_000 : false,
     retry: false,
@@ -45,6 +58,7 @@ export function StorageUsage({
           className={styles.storageUsage}
           aria-label={`环境占用 ${value}，查看存储详情`}
           aria-expanded={opened}
+          title={"环境占用：" + value}
           onClick={() => setOpened(!opened)}
         >
           <HardDrive size={15} />

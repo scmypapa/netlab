@@ -583,27 +583,28 @@ test("节点资源通过共享关系区分配置上限和实际负载", async ({
   });
   await page.goto("/resources");
   const card = page.getByRole("article", { name: "计算节点 A", exact: true });
+  const compare = card.getByRole("button", {
+    name: "共享节点资源",
+    exact: true,
+  });
+  await expect(compare).toHaveAttribute("aria-expanded", "false");
+  await expect(card).not.toContainText(/128 核|上限|超配/);
+  await expect(
+    card.getByRole("group", { name: "计算节点 A CPU 使用率", exact: true }),
+  ).toContainText("29.7%");
+  await expect(
+    card.getByRole("group", { name: "计算节点 A 内存使用率", exact: true }),
+  ).toContainText("18.8%");
+  await compare.click();
+  await expect(compare).toHaveAttribute("aria-expanded", "true");
   const workloads = card.getByRole("group", {
     name: "计算节点 A 虚拟机与容器",
     exact: true,
   });
-  await expect(workloads).toContainText("CPU 分配上限 128 核");
-  await expect(workloads).toContainText("允许超配 4 倍");
-  await expect(workloads).toContainText("12 核");
-  const hardware = card.getByRole("region", {
-    name: "计算节点 A 计算节点",
-    exact: true,
-  });
-  await expect(
-    hardware.getByRole("group", { name: "计算节点 A CPU 使用率", exact: true }),
-  ).toContainText("32 核");
-  await expect(
-    hardware.getByRole("group", { name: "计算节点 A CPU 使用率", exact: true }),
-  ).toContainText("29.7%");
-  await expect(
-    hardware.getByRole("group", { name: "计算节点 A 内存使用率", exact: true }),
-  ).toContainText("18.8%");
-  await expect(card).toContainText("共享节点资源");
+  await expect(workloads).toContainText("已分配 12");
+  await expect(workloads).toContainText("上限 128（4×）");
+  await expect(workloads).toContainText("主机 CPU 32");
+  await expect(workloads).not.toContainText(/核算|口径|样例|宿主预留|实测/);
   await expect(card).not.toContainText("虚拟核");
   await expect(
     page.getByRole("button", { name: "部署容量", exact: true }),
@@ -612,12 +613,202 @@ test("节点资源通过共享关系区分配置上限和实际负载", async ({
     .getByRole("button", { name: "查看计算节点 A", exact: true })
     .click();
   const drawer = page.getByRole("dialog", { name: "计算节点 A", exact: true });
-  await expect(drawer.getByLabel("CPU 超配上限", { exact: true })).toHaveValue(
+  const measured = drawer.getByRole("region", { name: "节点性能" });
+  const cpuReading = measured.getByRole("region", { name: "CPU趋势" });
+  const ramReading = measured.getByRole("region", { name: "内存趋势" });
+  await expect(cpuReading).toContainText("9.5");
+  await expect(cpuReading).toContainText("总容量 32 核");
+  await expect(ramReading).toContainText("24");
+  await expect(ramReading).toContainText("总容量 128 GiB");
+  await expect(drawer.getByLabel("CPU 分配上限", { exact: true })).toHaveValue(
     "4 倍",
   );
-  await drawer.getByLabel("CPU 超配上限", { exact: true }).fill("2");
+  await drawer.getByLabel("CPU 分配上限", { exact: true }).fill("2");
   await drawer.getByRole("button", { name: "应用", exact: true }).click();
   await expect
     .poll(() => saved)
     .toEqual({ cpuAllocationRatio: 2, memoryReserveMiB: 0 });
+});
+
+test("固定模板后可用键盘对照另一种镜像，磁盘预算不冒充容量也不加载工作台", async ({
+  page,
+}) => {
+  const requests = await fixture(page, {
+    id: "guest",
+    name: "guest",
+    administrator: false,
+  });
+  const writes: string[] = [],
+    scripts: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET")
+      writes.push(request.method() + " " + request.url());
+    if (request.resourceType() === "script") scripts.push(request.url());
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/templates");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const detail = page.getByRole("region", { name: "资产模板", exact: true });
+  await expect(detail.locator("svg[data-template-kind=vm]")).toHaveCount(1);
+  await button("固定对比").click();
+  await button("Windows Server 2022").focus();
+  await page.keyboard.press("End");
+  await expect(button("Nginx 服务")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(detail.getByText("−3 核", { exact: true })).toBeVisible();
+  await expect(detail.getByText("−3.5 GiB", { exact: true })).toBeVisible();
+  await expect(detail.getByText("不可对比", { exact: true })).toBeVisible();
+  await expect(detail.locator("svg[data-template-kind=container]")).toHaveCount(
+    1,
+  );
+  await page.setViewportSize({ width: 345, height: 800 });
+  await fits(page);
+  await button("虚拟机").click();
+  await expect(button("Nginx 服务")).toHaveCount(0);
+  await button("Ubuntu 24.04 LTS").click();
+  await expect(detail.getByText("相同", { exact: true })).toHaveCount(3);
+  await button("取消固定").click();
+  await expect(detail.getByText("相同", { exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  expect(
+    scripts.filter((path) =>
+      /WorkbenchPage|SpatialView|StudioModel/.test(path),
+    ),
+  ).toEqual([]);
+  expect(
+    requests.filter(
+      (path) => path.endsWith("/cache") || path.endsWith("/references"),
+    ),
+  ).toEqual([]);
+});
+test("环境模板按真实网卡归属筛选，双网卡不会重复、不改变模板", async ({
+  page,
+}) => {
+  await fixture(page);
+  const writes: string[] = [],
+    reads: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() !== "GET") writes.push(req.url());
+  });
+  const networks = [
+    { id: "first", name: "入口网", cidr: "10.10.0.0/24" },
+    { id: "second", name: "数据网", cidr: "10.20.0.0/24" },
+  ];
+  const node = (id: string, nets: string[]) => ({
+    id,
+    name: id,
+    resources,
+    interfaces: nets.map((networkId, index) => ({
+      id: id + "-" + index,
+      networkId,
+    })),
+  });
+  const spec = {
+    networks,
+    routers: [{ name: "边界", id: "r", interfaces: [{ networkId: "first" }] }],
+    assets: [
+      node("app-01", ["first", "second", "second"]),
+      node("web-01", ["first"]),
+      node("db-01", ["second"]),
+    ],
+  };
+  const row = {
+    id: "sample",
+    name: "联调环境",
+    projectId: "default",
+    latestVersionId: "snap",
+    latestVersion: 2,
+    assetCount: 3,
+    networkCount: 2,
+    updatedAt: stamp,
+  };
+  await page.route("**/api/v1/blueprints?*", (route) =>
+    route.fulfill({ json: [row] }),
+  );
+  await page.route("**/api/v1/blueprint-versions/snap", (route) => {
+    reads.push(route.request().url());
+    return route.fulfill({
+      json: { ...row, id: "snap", blueprintId: "sample", version: 2, spec },
+    });
+  });
+  await page.goto("/templates?tab=environments");
+  await page.getByRole("button", { name: row.name, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: row.name });
+  const members = dialog.getByRole("region", { name: "模板成员" });
+  await expect(members).toContainText("web-01");
+  await dialog.getByRole("button", { name: /数据网/ }).press("Enter");
+  await expect(members).not.toContainText("web-01");
+  await expect(members).not.toContainText("边界");
+  await expect(members.getByText("app-01", { exact: true })).toHaveCount(1);
+  await expect(members).toContainText("db-01");
+  await dialog.locator("summary").filter({ hasText: "版本" }).first().click();
+  await expect(dialog.getByText("3 个资产")).toBeVisible();
+  await dialog.getByRole("button", { name: "查看全部" }).click();
+  await expect(members).toContainText("边界");
+  await expect(members).toContainText("web-01");
+  expect(reads).toHaveLength(1);
+  expect(writes).toEqual([]);
+});
+
+test("选择存储池只读取其容量，不合并共享磁盘或把缺失读数当作空闲", async ({
+  page,
+}) => {
+  await fixture(page);
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") writes.push(r.url());
+  });
+  const local = pools[1];
+  await page.route("**/api/v1/storage-pools", (route) =>
+    route.fulfill({
+      json: [
+        ...pools,
+        {
+          ...local,
+          id: "invalid",
+          name: "离线数据",
+          default: false,
+          storage: { ...local.storage, capacityBytes: 0 },
+        },
+        {
+          ...local,
+          id: "mini",
+          name: "小型数据",
+          default: false,
+          storage: {
+            ...local.storage,
+            capacityBytes: 2 ** 30,
+            availableBytes: 2 ** 29,
+          },
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/v1/storage-pools/*/assets*", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto("/resources/storage");
+  const details = page.getByRole("group", { name: "存储容量明细" });
+  const usage = page.getByRole("progressbar", {
+    name: "存储使用率",
+    exact: true,
+  });
+  await expect(details).toContainText("已占用 512 GiB");
+  await expect(details).toContainText("已分配 256 GiB");
+  await expect(usage).toHaveAttribute("aria-valuenow", "25");
+  const chooser = page.getByRole("group", { name: "选择存储池" });
+  await page.setViewportSize({ width: 380, height: 844 });
+  await chooser.getByRole("button", { name: /离线数据/ }).press("Enter");
+  await expect(details).toContainText("容量暂不可用");
+  await expect(usage).toHaveCount(0);
+  await expect(details).not.toContainText("NaN");
+  await chooser.getByRole("button", { name: /小型数据/ }).click();
+  await expect(usage).toHaveAttribute("aria-valuenow", "50");
+  await expect(chooser.getByRole("button", { name: /小型数据/ })).toContainText(
+    "512 MiB 可用",
+  );
+  await expect(details).toContainText("已占用 512 MiB");
+  await fits(page);
+  expect(writes).toEqual([]);
 });

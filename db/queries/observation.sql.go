@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const applyNodeObservation = `-- name: ApplyNodeObservation :exec
+const applyNodeObservationEvents = `-- name: ApplyNodeObservationEvents :many
 WITH previous_node AS MATERIALIZED (
  SELECT id,state FROM nodes WHERE id=$1::text
 ), node_ready AS (
@@ -51,24 +51,39 @@ WITH previous_node AS MATERIALIZED (
  SELECT a.environment_id FROM runtime_assets a,previous_node n WHERE a.node_id=n.id AND a.current AND n.state<>'ready'
 )
 INSERT INTO events(environment_id,kind,payload)
-SELECT environment_id,'runtime.changed',jsonb_build_object('nodeId',$1::text) FROM affected
+SELECT environment_id,'runtime.changed',jsonb_build_object('nodeId',$1::text) FROM affected RETURNING environment_id::text
 `
 
-type ApplyNodeObservationParams struct {
+type ApplyNodeObservationEventsParams struct {
 	NodeID     string
 	ObservedAt pgtype.Timestamptz
 	Results    []byte
 	Snapshot   bool
 }
 
-func (q *Queries) ApplyNodeObservation(ctx context.Context, arg ApplyNodeObservationParams) error {
-	_, err := q.db.Exec(ctx, applyNodeObservation,
+func (q *Queries) ApplyNodeObservationEvents(ctx context.Context, arg ApplyNodeObservationEventsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, applyNodeObservationEvents,
 		arg.NodeID,
 		arg.ObservedAt,
 		arg.Results,
 		arg.Snapshot,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var environment_id string
+		if err := rows.Scan(&environment_id); err != nil {
+			return nil, err
+		}
+		items = append(items, environment_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const currentEventCursor = `-- name: CurrentEventCursor :one
@@ -160,16 +175,65 @@ func (q *Queries) ListRuntimeAssetStates(ctx context.Context, environmentID stri
 	return items, nil
 }
 
-const markObservedNodeOffline = `-- name: MarkObservedNodeOffline :exec
+const markObservedNodeOfflineEvents = `-- name: MarkObservedNodeOfflineEvents :many
 WITH changed AS (
  UPDATE nodes SET state='offline' WHERE id=$1 AND state<>'offline' RETURNING id
 )
 INSERT INTO events(environment_id,kind,payload)
 SELECT DISTINCT a.environment_id,'runtime.changed',jsonb_build_object('nodeId',a.node_id)
 FROM runtime_assets a JOIN changed n ON n.id=a.node_id WHERE a.current
+RETURNING environment_id::text
 `
 
-func (q *Queries) MarkObservedNodeOffline(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, markObservedNodeOffline, id)
-	return err
+func (q *Queries) MarkObservedNodeOfflineEvents(ctx context.Context, id string) ([]string, error) {
+	rows, err := q.db.Query(ctx, markObservedNodeOfflineEvents, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var environment_id string
+		if err := rows.Scan(&environment_id); err != nil {
+			return nil, err
+		}
+		items = append(items, environment_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const observedStopScopes = `-- name: ObservedStopScopes :many
+SELECT e.id, e.revision, o.id AS operation_id
+FROM environments e JOIN operations o ON o.id=e.operation_id AND o.environment_id=e.id
+WHERE e.id=ANY($1::text[]) AND o.kind='stop' AND e.revision=o.expected_revision
+ORDER BY e.id
+`
+
+type ObservedStopScopesRow struct {
+	ID          string
+	Revision    int32
+	OperationID string
+}
+
+func (q *Queries) ObservedStopScopes(ctx context.Context, dollar_1 []string) ([]ObservedStopScopesRow, error) {
+	rows, err := q.db.Query(ctx, observedStopScopes, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ObservedStopScopesRow{}
+	for rows.Next() {
+		var i ObservedStopScopesRow
+		if err := rows.Scan(&i.ID, &i.Revision, &i.OperationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

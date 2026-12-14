@@ -1,4 +1,5 @@
-import { ActionIcon, Progress, SegmentedControl, Switch } from "@mantine/core";
+import { indexSnapshot } from "./measurementIndex";
+import { ActionIcon, Progress, SegmentedControl } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -8,22 +9,21 @@ import {
   Maximize2,
   MemoryStick,
   Minimize2,
-  RefreshCw,
 } from "lucide-react";
-import { useState, type ReactNode, type CSSProperties } from "react";
+import {
+  useId,
+  useState,
+  useMemo,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import { api, type Asset, type Node } from "../../api/client";
 import { Empty, ErrorMessage, Loading } from "../../foundation/Feedback";
 import { MetricChart } from "../../foundation/MetricChart";
 import { byteUnit, reading } from "../../foundation/format";
-import {
-  latestMetric,
-  type History,
-  type Metric,
-} from "../../foundation/metrics";
-import {
-  metricRanges,
-  useMetricWindow,
-} from "../../foundation/useMetricWindow";
+import { latestMetric, type Metric } from "../../foundation/metrics";
+import { useMetricWindow } from "../../foundation/useMetricWindow";
+import { MetricToolbar } from "./MetricToolbar";
 import styles from "./PerformanceWorkspace.module.css";
 
 type Scope =
@@ -87,8 +87,15 @@ export default function PerformanceWorkspace(props: Scope) {
   const environmentId =
     "environmentId" in props ? props.environmentId : undefined;
   const node = "node" in props ? props.node : undefined;
-  const { range, setRange, live, setLive } = useMetricWindow();
+  const period = useMetricWindow();
+  const { range, live } = period;
+  const graphId = useId();
   const [expanded, setExpanded] = useState<Plot>();
+  const [lastLead, setLead] = useState<Plot>("cpu");
+  const focusMetric = (key: Plot) => {
+    setLead(key);
+    setExpanded(expanded === key ? undefined : key);
+  };
   const [ranking, setRanking] = useState<"cpu" | "memory">("cpu");
   const query = useQuery({
     queryKey: [
@@ -124,6 +131,10 @@ export default function PerformanceWorkspace(props: Scope) {
   const choices: Plot[] = environmentId
     ? ["cpu", "memory", "network", "disk"]
     : ["cpu", "memory", "disk", "storage"];
+  const lead = choices.includes(lastLead) ? lastLead : "cpu";
+  // A comparison keeps the last expanded reading prominent. A refresh cannot
+  // reorder metrics under the pointer, even when the largest consumer changes.
+  const ordered = [lead, ...choices.filter((k) => k !== lead)];
   const cpuCapacity = environmentId
     ? assets.reduce((sum, asset) => sum + asset.resources.cpu, 0)
     : total("cpu_capacity");
@@ -150,20 +161,12 @@ export default function PerformanceWorkspace(props: Scope) {
         for (const point of series.points) peak = Math.max(peak, point.value);
     return { ...item, ...byteUnit(peak, true) };
   };
-  const byAsset = new Map<string, History["series"]>();
-  for (const series of current?.series ?? [])
-    if (series.metric === "cpu" || series.metric === "memory") {
-      const rows = byAsset.get(series.assetId) ?? [];
-      rows.push(series);
-      byAsset.set(series.assetId, rows);
-    }
+  const key = environmentId ? "assetId" : "nodeId";
+  const byOwner = useMemo(() => indexSnapshot(current, key), [current, key]);
   const ranked = (
     environmentId
       ? assets.map((asset) => {
-          const detail = current && {
-            ...current,
-            series: byAsset.get(asset.id) ?? [],
-          };
+          const detail = byOwner.get(asset.id);
           return {
             id: asset.id,
             name: asset.name,
@@ -177,10 +180,10 @@ export default function PerformanceWorkspace(props: Scope) {
       : ("nodes" in props ? (props.nodes ?? []) : []).map((item) => ({
           id: item.id,
           name: item.name,
-          cpu: latestMetric(current, "cpu", item.id),
-          memory: latestMetric(current, "memory", item.id),
-          cpuCapacity: latestMetric(current, "cpu_capacity", item.id),
-          memoryCapacity: latestMetric(current, "memory_capacity", item.id),
+          cpu: latestMetric(byOwner.get(item.id), "cpu"),
+          memory: latestMetric(byOwner.get(item.id), "memory"),
+          cpuCapacity: latestMetric(byOwner.get(item.id), "cpu_capacity"),
+          memoryCapacity: latestMetric(byOwner.get(item.id), "memory_capacity"),
           select: () => "onNode" in props && props.onNode?.(item),
         }))
   ).sort((a, b) => (b[ranking] ?? -1) - (a[ranking] ?? -1));
@@ -193,43 +196,21 @@ export default function PerformanceWorkspace(props: Scope) {
       className={styles.workspace}
       aria-label={environmentId ? "环境性能" : node ? "节点性能" : "集群性能"}
     >
-      <header className={styles.toolbar}>
-        <div className={styles.heading}>
-          <Gauge size={18} />
-          <strong>
-            {environmentId ? "环境性能" : node ? "节点性能" : "集群性能"}
-          </strong>
-          <span className={styles.live} data-live={live}>
-            {live ? "实时" : "手动"}
-          </span>
-        </div>
-        <div className={styles.controls}>
-          <SegmentedControl
-            size="xs"
-            aria-label="性能时间范围"
-            value={range}
-            onChange={setRange}
-            data={metricRanges}
-          />
-          <Switch
-            size="xs"
-            aria-label="实时刷新"
-            checked={live}
-            onChange={(event) => setLive(event.currentTarget.checked)}
-          />
-          <ActionIcon
-            variant="subtle"
-            aria-label="刷新性能"
-            loading={query.isFetching || snapshot.isFetching}
-            onClick={() => {
-              void query.refetch();
-              void snapshot.refetch();
-            }}
-          >
-            <RefreshCw size={15} />
-          </ActionIcon>
-        </div>
-      </header>
+      <MetricToolbar
+        window={period}
+        rangeLabel="性能时间范围"
+        refreshLabel="刷新性能"
+        loading={query.isFetching || snapshot.isFetching}
+        onRefresh={() => {
+          void query.refetch();
+          void snapshot.refetch();
+        }}
+      >
+        <Gauge size={18} />
+        <strong>
+          {environmentId ? "环境性能" : node ? "节点性能" : "集群性能"}
+        </strong>
+      </MetricToolbar>
       {failures.map((error) => (
         <ErrorMessage key={error!.message} error={error} />
       ))}
@@ -240,96 +221,82 @@ export default function PerformanceWorkspace(props: Scope) {
         ) ? (
         <Empty icon={<Gauge size={32} />} title="暂无性能记录" />
       ) : (
-        <>
-          <div className={styles.metrics}>
-            {choices.map((key) => {
-              const item = units(key),
-                used = total(item.measures[0]),
-                limit = capacity(key);
-              return (
-                <button
-                  key={key}
-                  className={styles.metric}
-                  aria-pressed={expanded === key}
-                  style={{ "--metric-color": item.color } as CSSProperties}
-                  onClick={() =>
-                    setExpanded(expanded === key ? undefined : key)
-                  }
-                >
-                  <span className={styles.metricLabel}>
-                    {item.icon}
-                    {item.title}
-                  </span>
-                  <span className={styles.metricValue}>
-                    {reading(used, item.scale)}
-                    <small>{item.unit}</small>
-                  </span>
-                  {limit !== undefined ? (
-                    <>
-                      <Progress
-                        size={3}
-                        color={item.color}
-                        radius="xl"
-                        value={
-                          used === undefined || !limit
-                            ? 0
-                            : Math.min(100, (used / limit) * 100)
-                        }
-                      />
-                      <span className={styles.secondary}>
-                        {environmentId ? "已配置" : "总容量"}{" "}
-                        {reading(limit, item.scale)} {item.unit}
-                      </span>
-                    </>
-                  ) : (
-                    <span className={styles.secondary}>
-                      {key === "network" ? "发送" : "写入"}{" "}
-                      {reading(total(item.measures[1]), item.scale)} {item.unit}
-                    </span>
-                  )}
-                </button>
+        <div className={styles.details}>
+          <div
+            id={graphId}
+            className={styles.charts}
+            data-expanded={Boolean(expanded)}
+            data-primary={lead}
+          >
+            {ordered.map((key) => {
+              const item = units(key);
+              const used = total(item.measures[0]);
+              const limit = capacity(key);
+              const comparisons = item.measures.length > 1;
+              const visible = !expanded || expanded === key;
+              const primary = lead === key;
+              const title =
+                !environmentId && key === "disk" ? "工作盘 I/O" : item.title;
+              const measured = history.series.some(
+                (series) =>
+                  item.measures.includes(series.metric) && series.points.length,
               );
-            })}
-          </div>
-          <div className={styles.details}>
-            <div className={styles.charts} data-expanded={Boolean(expanded)}>
-              {choices
-                .filter((key) => !expanded || expanded === key)
-                .map((key) => {
-                  const item = units(key);
-                  return (
-                    <section
-                      key={key}
-                      className={styles.trend}
-                      aria-label={item.title + "趋势"}
+              return (
+                <section
+                  key={key}
+                  className={styles.trend}
+                  aria-label={title + "趋势"}
+                  data-primary={primary}
+                  data-visible={visible}
+                  style={{ "--metric-color": item.color } as CSSProperties}
+                >
+                  <div className={styles.metricHeader}>
+                    <button
+                      className={styles.metric}
+                      aria-pressed={expanded === key}
+                      aria-controls={graphId}
+                      onClick={() => focusMetric(key)}
                     >
-                      <div className={styles.chartHeading}>
-                        <span
-                          className={styles.chartMark}
-                          style={{ background: item.color }}
-                        />
-                        <h3>
-                          {!environmentId && key === "disk"
-                            ? "工作盘 I/O"
-                            : item.title}
-                        </h3>
-                        <span>{item.unit}</span>
-                        <ActionIcon
-                          size="sm"
-                          variant="subtle"
-                          color="gray"
-                          aria-label={(expanded ? "收起" : "放大") + item.title}
-                          onClick={() =>
-                            setExpanded(expanded ? undefined : key)
-                          }
-                        >
-                          {expanded ? (
-                            <Minimize2 size={14} />
-                          ) : (
-                            <Maximize2 size={14} />
-                          )}
-                        </ActionIcon>
-                      </div>
+                      <span className={styles.metricLabel}>
+                        {item.icon}
+                        {title}
+                      </span>
+                      <span className={styles.metricValue}>
+                        {reading(used, item.scale)}
+                        <small>{item.unit}</small>
+                      </span>
+                      {comparisons ? (
+                        <span className={styles.secondary}>
+                          {key === "network" ? "发送" : "写入"}{" "}
+                          {reading(total(item.measures[1]), item.scale)}{" "}
+                          {item.unit}
+                        </span>
+                      ) : limit !== undefined ? (
+                        <span className={styles.secondary}>
+                          {environmentId ? "已配置" : "总容量"}{" "}
+                          {reading(limit, item.scale)} {item.unit}
+                        </span>
+                      ) : null}
+                    </button>
+                    <ActionIcon
+                      size="lg"
+                      variant="subtle"
+                      color="gray"
+                      aria-label={
+                        (expanded === key ? "收起" : "放大") + item.title
+                      }
+                      title={(expanded === key ? "收起" : "放大") + item.title}
+                      onClick={() => focusMetric(key)}
+                    >
+                      {expanded === key ? (
+                        <Minimize2 size={16} />
+                      ) : (
+                        <Maximize2 size={16} />
+                      )}
+                    </ActionIcon>
+                  </div>
+                  {visible &&
+                    (measured ? (
                       <MetricChart
                         history={history}
                         measures={item.measures}
@@ -338,63 +305,73 @@ export default function PerformanceWorkspace(props: Scope) {
                         seriesBy="metric"
                         colors={[item.color, "var(--chart-6)"]}
                       />
-                    </section>
+                    ) : (
+                      <div className={styles.missing} role="status">
+                        暂无采样
+                      </div>
+                    ))}
+                </section>
+              );
+            })}
+          </div>
+          {ranked.length > 0 && (
+            <aside className={styles.ranking}>
+              <div className={styles.chartHeading}>
+                <h3>{environmentId ? "资产负载" : "节点负载"}</h3>
+                <SegmentedControl
+                  size="xs"
+                  aria-label="负载排序"
+                  value={ranking}
+                  onChange={(value) => setRanking(value as "cpu" | "memory")}
+                  data={[
+                    { value: "cpu", label: "CPU" },
+                    { value: "memory", label: "内存" },
+                  ]}
+                />
+              </div>
+              <div className={styles.assetList}>
+                {ranked.map((item) => {
+                  const used = item[ranking],
+                    limit =
+                      ranking === "cpu"
+                        ? item.cpuCapacity
+                        : item.memoryCapacity;
+                  return (
+                    <button
+                      className={styles.asset}
+                      key={item.id}
+                      onClick={item.select}
+                    >
+                      <div className={styles.assetHeading}>
+                        <span>{item.name}</span>
+                        <strong>
+                          {reading(used, ranking === "cpu" ? 1 : 2 ** 30)}{" "}
+                          <small>{ranking === "cpu" ? "核" : "GiB"}</small>
+                        </strong>
+                      </div>
+                      {used !== undefined &&
+                        limit !== undefined &&
+                        limit > 0 && (
+                          <Progress
+                            aria-label={
+                              item.name +
+                              " " +
+                              (ranking === "cpu" ? "CPU" : "内存") +
+                              " 占用"
+                            }
+                            size={4}
+                            radius="xl"
+                            color={plots[ranking].color}
+                            value={Math.min(100, (used / limit) * 100)}
+                          />
+                        )}
+                    </button>
                   );
                 })}
-            </div>
-            {ranked.length > 0 && (
-              <aside className={styles.ranking}>
-                <div className={styles.chartHeading}>
-                  <h3>{environmentId ? "资产负载" : "节点负载"}</h3>
-                  <SegmentedControl
-                    size="xs"
-                    aria-label="负载排序"
-                    value={ranking}
-                    onChange={(value) => setRanking(value as "cpu" | "memory")}
-                    data={[
-                      { value: "cpu", label: "CPU" },
-                      { value: "memory", label: "内存" },
-                    ]}
-                  />
-                </div>
-                <div className={styles.assetList}>
-                  {ranked.map((item) => {
-                    const used = item[ranking],
-                      limit =
-                        ranking === "cpu"
-                          ? item.cpuCapacity
-                          : item.memoryCapacity;
-                    return (
-                      <button
-                        className={styles.asset}
-                        key={item.id}
-                        onClick={item.select}
-                      >
-                        <div className={styles.assetHeading}>
-                          <span>{item.name}</span>
-                          <strong>
-                            {reading(used, ranking === "cpu" ? 1 : 2 ** 30)}{" "}
-                            <small>{ranking === "cpu" ? "核" : "GiB"}</small>
-                          </strong>
-                        </div>
-                        <Progress
-                          size={3}
-                          radius="xl"
-                          color={plots[ranking].color}
-                          value={
-                            used === undefined || !limit
-                              ? 0
-                              : Math.min(100, (used / limit) * 100)
-                          }
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </aside>
-            )}
-          </div>
-        </>
+              </div>
+            </aside>
+          )}
+        </div>
       )}
     </section>
   );

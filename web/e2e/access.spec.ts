@@ -284,11 +284,11 @@ test("environment sharing applies a role to selected assets without file access"
   await drawer.getByRole("textbox", { name: "授权资产", exact: true }).click();
   await page.getByRole("option", { name: "Web 服务", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 900 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    )
+    .toBeLessThanOrEqual(0);
   await drawer.getByRole("button", { name: "保存授权", exact: true }).click();
   expect(
     calls.find((call) => call.path.endsWith("/grants") && call.method === "PUT")
@@ -348,15 +348,37 @@ test("访问、授权与更新在四种屏宽和日夜主题保持完整可操�
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
+      await expect(page.locator(".global-header")).toHaveCount(1);
+      if (width <= 760) {
+        await expect(
+          page.getByRole("navigation", { name: "主导航" }),
+        ).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: "打开主导航" }),
+        ).toBeInViewport();
+      } else {
+        await expect(
+          page.getByRole("navigation", { name: "主导航" }),
+        ).toHaveCount(1);
+        await expect(
+          page.getByRole("button", { name: "打开主导航" }),
+        ).toHaveCount(0);
+      }
       expect(
         await page.locator(".global-header").evaluate((header) => {
           const nav = header
-            .querySelector(".primary-nav")!
+            .querySelector(".primary-nav,.navigation-trigger")!
             .getBoundingClientRect();
           const tools = header
             .querySelector(".global-tools")!
             .getBoundingClientRect();
-          return nav.right <= tools.left;
+          return (
+            nav.width > 0 &&
+            tools.width > 0 &&
+            (innerWidth <= 760
+              ? nav.right <= tools.left
+              : nav.bottom <= tools.top)
+          );
         }),
       ).toBe(true);
       await page.getByRole("button", { name: "新建用户", exact: true }).click();
@@ -431,4 +453,52 @@ test("登录表单在日夜主题和窄屏下可访问", async ({ page }) => {
       ).toBe(true);
     }
   }
+});
+
+test("只展开指定账号的直接授权，读取失败可重试，不写账号或猜权限", async ({
+  page,
+}) => {
+  const calls = await fixture(page);
+  let reads = 0;
+  const grants = [
+    { scopeKind: "project", scopeId: "default", permissions: ["read"] },
+    {
+      scopeKind: "asset",
+      scopeId: "env/one",
+      permissions: ["read", "operate"],
+    },
+  ];
+  await page.route("**/api/v1/principals/player/grants", (route) => {
+    reads++;
+    return reads === 1
+      ? route.fulfill({ status: 503, json: { detail: "暂时无法读取授权" } })
+      : route.fulfill({ json: grants });
+  });
+  await page.goto("/accounts");
+  const summary = page.getByRole("region", {
+    name: "测试用户的直接授权",
+    exact: true,
+  });
+  const toggle = page.getByRole("button", {
+    name: "查看测试用户的授权范围",
+    exact: true,
+  });
+  await expect(toggle).toBeVisible();
+  expect(reads).toBe(0);
+  await toggle.press("Enter");
+  await expect(summary).toContainText("暂时无法读取授权");
+  await expect(summary).not.toContainText("未配置直接授权");
+  await summary.getByRole("button", { name: "重新读取", exact: true }).click();
+  await expect(summary).toContainText("env/one");
+  await expect(summary).toContainText("查看环境、启停与重启");
+  await page.setViewportSize({ width: 345, height: 810 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(345);
+  await toggle.click();
+  await expect(summary).toHaveCount(0);
+  expect(reads).toBe(2);
+  expect(
+    calls.filter((c) => c.method !== "GET" || c.path.endsWith("/grants")),
+  ).toEqual([]);
 });

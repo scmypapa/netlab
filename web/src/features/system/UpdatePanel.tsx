@@ -7,7 +7,7 @@ import {
   Download,
   RefreshCw,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useRef, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import { api, type Schema } from "../../api/client";
 import { ErrorMessage, Loading } from "../../foundation/Feedback";
@@ -30,7 +30,12 @@ const active = (phase?: Phase) =>
 
 export function UpdatePanel({ onClose }: { onClose: () => void }) {
   const client = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
+  // A delayed status refresh must never silently retarget an open confirmation.
+  const [decision, setDecision] = useState<{
+    from: string;
+    to: string;
+    retry: boolean;
+  }>();
   const query = useQuery({
     queryKey: ["system-update"],
     queryFn: api.updateStatus,
@@ -46,7 +51,7 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
   const apply = useMutation({
     mutationFn: api.applyUpdate,
     onSuccess: (data) => {
-      setConfirming(false);
+      setDecision(undefined);
       update(data);
     },
   });
@@ -56,10 +61,43 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
   const retryVersion =
     data?.activity?.phase === "failed" ? data.activity.version : undefined;
   const targetVersion = retryVersion ?? latest?.version;
+  const failedCheck = Boolean(check.error || data?.checkError || query.error);
+  const showTarget = Boolean(
+    targetVersion &&
+    (retryVersion || data?.available) &&
+    targetVersion !== data?.currentVersion,
+  );
+  const actionable = Boolean(
+    data?.canApply &&
+    targetVersion &&
+    (retryVersion || data.available) &&
+    !busy &&
+    !query.error &&
+    !check.isPending &&
+    (!failedCheck || retryVersion),
+  );
+  const matches =
+    decision &&
+    data?.currentVersion === decision.from &&
+    targetVersion === decision.to &&
+    Boolean(retryVersion) === decision.retry;
+  function confirm() {
+    if (!actionable || !targetVersion || !data) return;
+    apply.reset();
+    setDecision({
+      from: data.currentVersion,
+      to: targetVersion,
+      retry: Boolean(retryVersion),
+    });
+  }
   const totalNodes = data?.activity?.totalNodes;
   const completedNodes = data?.activity?.completedNodes;
   const nodeProgress =
-    totalNodes !== undefined && totalNodes > 0 && completedNodes !== undefined
+    totalNodes !== undefined &&
+    totalNodes > 0 &&
+    completedNodes !== undefined &&
+    completedNodes >= 0 &&
+    completedNodes <= totalNodes
       ? (100 * completedNodes) / totalNodes
       : undefined;
   return (
@@ -81,7 +119,7 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                 <section
                   className={styles.versions}
                   aria-label="软件版本"
-                  data-available={data.available && Boolean(targetVersion)}
+                  data-available={showTarget}
                 >
                   <div className={styles.version}>
                     <span>当前版本</span>
@@ -91,11 +129,11 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                         : data.currentVersion}
                     </strong>
                   </div>
-                  {data.available && targetVersion && (
+                  {showTarget && (
                     <>
                       <ArrowRight className={styles.upgradeArrow} size={20} />
                       <div className={styles.version}>
-                        <span>可用更新</span>
+                        <span>{retryVersion ? "未完成版本" : "可用更新"}</span>
                         <strong>{targetVersion}</strong>
                       </div>
                     </>
@@ -105,13 +143,32 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                     variant="default"
                     leftSection={<RefreshCw size={15} />}
                     aria-label="检查更新"
+                    title={
+                      data.checkedAt
+                        ? "上次检查 " + dateTime(data.checkedAt)
+                        : undefined
+                    }
                     loading={check.isPending}
-                    disabled={busy}
+                    disabled={busy || apply.isPending}
                     onClick={() => check.mutate()}
                   >
                     检查更新
                   </Button>
+                  <div className={styles.lastChecked} aria-live="polite">
+                    {check.isPending ? (
+                      "正在检查…"
+                    ) : data.checkedAt && failedCheck ? (
+                      <time dateTime={data.checkedAt}>
+                        上次检查 {dateTime(data.checkedAt)}
+                      </time>
+                    ) : !data.checkedAt && !failedCheck ? (
+                      "正在读取发布信息"
+                    ) : null}
+                  </div>
                   {!data.available &&
+                    !failedCheck &&
+                    !check.isPending &&
+                    !busy &&
                     !retryVersion &&
                     data.currentVersion !== "dev" &&
                     latest && (
@@ -120,19 +177,19 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                         已是最新版本
                       </span>
                     )}
-                  {data.available && data.canApply && !retryVersion && (
-                    <Button
-                      className={styles.apply}
-                      leftSection={<Download size={15} />}
-                      disabled={busy}
-                      onClick={() => {
-                        apply.reset();
-                        setConfirming(true);
-                      }}
-                    >
-                      更新到 {latest?.version}
-                    </Button>
-                  )}
+                  {data.available &&
+                    data.canApply &&
+                    latest &&
+                    !retryVersion && (
+                      <Button
+                        className={styles.apply}
+                        leftSection={<Download size={15} />}
+                        disabled={!actionable}
+                        onClick={confirm}
+                      >
+                        更新到 {latest?.version}
+                      </Button>
+                    )}
                 </section>
                 <ErrorMessage
                   error={
@@ -164,9 +221,9 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                     {data.activity.phase === "updating_nodes" && (
                       <div className={styles.nodeProgress}>
                         <span>
-                          {data.activity.nodeName} ·{" "}
-                          {data.activity.completedNodes}/
-                          {data.activity.totalNodes}
+                          {data.activity.nodeName}
+                          {nodeProgress !== undefined &&
+                            ` · ${completedNodes}/${totalNodes}`}
                         </span>
                         {nodeProgress !== undefined && (
                           <Progress value={nodeProgress} size={3} />
@@ -179,10 +236,8 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                     {retryVersion && data.canApply && (
                       <Button
                         size="xs"
-                        onClick={() => {
-                          apply.reset();
-                          setConfirming(true);
-                        }}
+                        disabled={!actionable}
+                        onClick={confirm}
                       >
                         继续更新 {retryVersion}
                       </Button>
@@ -193,26 +248,11 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
                   <section className={styles.release}>
                     <header>
                       <h2>{latest.name || latest.version}</h2>
-                      <time>{dateTime(latest.publishedAt)}</time>
+                      <time dateTime={latest.publishedAt}>
+                        {dateTime(latest.publishedAt)}
+                      </time>
                     </header>
-                    <div className={styles.notes}>
-                      <Markdown
-                        components={{
-                          a: ({ children, ...props }) => (
-                            <a
-                              {...props}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {children}
-                            </a>
-                          ),
-                          img: ({ alt }) => <span>{alt}</span>,
-                        }}
-                      >
-                        {latest.notes}
-                      </Markdown>
-                    </div>
+                    <ReleaseNotes notes={latest.notes} />
                   </section>
                 )}
               </>
@@ -221,24 +261,33 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
         </div>
       </Drawer>
       <Modal
-        opened={confirming}
-        onClose={() => !apply.isPending && setConfirming(false)}
-        title={"更新到 " + targetVersion}
+        opened={Boolean(decision)}
+        onClose={() => !apply.isPending && setDecision(undefined)}
+        title={"更新到 " + (decision?.to ?? "")}
         centered
       >
         <p>服务将短暂重启。已运行的资产和数据保持不变。</p>
+        {decision && (!matches || !actionable) && !apply.isPending && (
+          <p role="alert" className={styles.changed}>
+            版本或更新状态已变化。请取消后重新核对。
+          </p>
+        )}
         <ErrorMessage error={apply.error} />
         <div className={styles.confirm}>
           <Button
             variant="default"
             disabled={apply.isPending}
-            onClick={() => setConfirming(false)}
+            onClick={() => setDecision(undefined)}
           >
             取消
           </Button>
           <Button
             loading={apply.isPending}
-            onClick={() => targetVersion && apply.mutate(targetVersion)}
+            disabled={!matches || !actionable}
+            onClick={() => {
+              if (decision && matches && actionable && !apply.isPending)
+                apply.mutate(decision.to);
+            }}
           >
             开始更新
           </Button>
@@ -247,3 +296,59 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
     </>
   );
 }
+
+const ReleaseNotes = memo(function ReleaseNotes({ notes }: { notes: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [outline, setOutline] = useState<string[]>([]);
+  useEffect(() => {
+    const headings = host.current?.querySelectorAll("h1,h2,h3");
+    setOutline(
+      headings && headings.length > 1 && notes.length > 480
+        ? Array.from(headings, (h) => h.textContent ?? "")
+        : [],
+    );
+  }, [notes]);
+  function jump(index: number) {
+    const target =
+      host.current?.querySelectorAll<HTMLElement>("h1,h2,h3")[index];
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }
+  return (
+    <>
+      {outline.length > 0 && (
+        <div className={styles.outline} role="group" aria-label="发布说明目录">
+          {outline.map(
+            (title, index) =>
+              title && (
+                <button key={index} type="button" onClick={() => jump(index)}>
+                  {title}
+                </button>
+              ),
+          )}
+        </div>
+      )}
+      <div className={styles.notes} ref={host}>
+        <Markdown
+          components={{
+            a: ({ children, ...props }) => (
+              <a {...props} target="_blank" rel="noopener noreferrer">
+                {children}
+              </a>
+            ),
+            img: ({ alt }) => <span>{alt}</span>,
+          }}
+        >
+          {notes}
+        </Markdown>
+      </div>
+    </>
+  );
+});

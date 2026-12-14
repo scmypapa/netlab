@@ -546,7 +546,30 @@ function Graph({
           <GraphActions toolsTarget={toolsTarget} selection={selection} />
         </ReactFlow>
       </SmartEdgeProvider>
-      {!models.length && <div className={styles.empty}>当前范围内无通信</div>}
+      {!models.length && !layout.error && (
+        <div className={styles.empty}>
+          <svg
+            viewBox="0 0 96 24"
+            width="96"
+            height="24"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            fill="none"
+            aria-hidden
+          >
+            <path
+              d="M15 12h22m22 0h22"
+              strokeLinecap="round"
+              strokeDasharray="3 4"
+            />
+            <rect x="2" y="6" width="12" height="12" rx="3" />
+            <rect x="82" y="6" width="12" height="12" rx="3" />
+            <circle cx="48" cy="12" r="8" />
+            <path d="M42 18l12-12" />
+          </svg>
+          当前范围内无通信
+        </div>
+      )}
       {layout.error && (
         <div className={styles.error} role="alert">
           {layout.error.message}

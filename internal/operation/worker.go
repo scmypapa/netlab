@@ -29,6 +29,8 @@ type Target struct {
 	State     string             `json:"state"`
 }
 type Payload struct {
+	ImpactID            *string                    `json:"impactId,omitempty"`
+	Stop                *stopAttempt               `json:"stop,omitempty"`
 	StorageWrites       map[string]int64           `json:"storageWrites,omitempty"`
 	ResetVolumes        bool                       `json:"resetVolumes,omitempty"`
 	RetirementChild     *string                    `json:"retirementChild,omitempty"`
@@ -172,6 +174,15 @@ func (w Worker) completeOperation(ctx context.Context, op queries.Operation, pay
 	}
 	defer tx.Rollback(ctx)
 	q := w.Queries.WithTx(tx)
+	if op.Kind == "stop" && op.EnvironmentID != nil {
+		detail, dbErr = finishStop(ctx, q, op, payload, detail)
+		if dbErr != nil {
+			return fmt.Errorf("stop completion: %w", dbErr)
+		}
+		if state == "succeeded" && detail != nil {
+			state, phase = "failed", "settle"
+		}
+	}
 	if failure != nil && payload.Template != nil && op.Kind != "trim-template-cache" {
 		failed, message := api.TemplateStateFailed, failure.Error()
 		if op.Kind == "delete-template" {
@@ -380,6 +391,14 @@ func (w Worker) prepareTemplate(ctx context.Context, op *queries.Operation, p *P
 	return err
 }
 func (w Worker) batch(ctx context.Context, op *queries.Operation, p *Payload, phase api.NodePlanPhase, targets []Target) ([]api.ExecutionResult, error) {
+	var probeAfter map[string]time.Time
+	if op.Kind == "stop" && phase == api.NodePlanPhaseInspect && len(targets) != 0 {
+		var err error
+		targets, probeAfter, err = w.stopProbes(ctx, *op.EnvironmentID, targets)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(targets) == 0 {
 		return []api.ExecutionResult{}, nil
 	}
@@ -471,7 +490,15 @@ func (w Worker) batch(ctx context.Context, op *queries.Operation, p *Payload, ph
 				plan.CaptureStates = &captureStates
 				plan.RecoverySources = &recoverySources
 			}
-			result, err := w.Client.Execute(ctx, endpoints[id], plan)
+			rpc := ctx
+			if probeAfter != nil {
+				// Only the new read-only probe gets a short deadline. Preserve
+				// shutdown grace periods, the worker lease and result persistence.
+				var cancel context.CancelFunc
+				rpc, cancel = context.WithTimeout(ctx, 12*time.Second)
+				defer cancel()
+			}
+			result, err := w.Client.Execute(rpc, endpoints[id], plan)
 			if err == nil && result.Error != nil {
 				err = errors.New(*result.Error)
 			}
@@ -484,6 +511,20 @@ func (w Worker) batch(ctx context.Context, op *queries.Operation, p *Payload, ph
 				if expected[r.InstanceId] != r.AssetId || expected[r.InstanceId] == "" {
 					err = errors.Join(err, fmt.Errorf("节点返回了重复或请求范围外的资产结果 %s", r.InstanceId))
 					continue
+				}
+				if op.Kind == "stop" {
+					if r.ObservedAt.IsZero() || (r.EnvironmentId != nil && *r.EnvironmentId != *op.EnvironmentID) || (r.NodeId != nil && *r.NodeId != id) {
+						err = errors.Join(err, fmt.Errorf("资产 %s 的停止回执缺少时间或归属不符", r.AssetId))
+						continue
+					}
+					if at, ok := probeAfter[r.InstanceId]; ok && r.ObservedAt.Sub(at) <= time.Microsecond/2 {
+						delete(expected, r.InstanceId)
+						err = errors.Join(err, fmt.Errorf("资产 %s 的核对结果已过期", r.AssetId))
+						continue
+					}
+					// Inspection is read-only. Do not publish guest configuration
+					// through the operation history.
+					r.Execution = nil
 				}
 				delete(expected, r.InstanceId)
 				valid = append(valid, r)

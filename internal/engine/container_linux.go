@@ -130,6 +130,11 @@ func (c *Containers) Execute(ctx context.Context, env string, phase api.NodePlan
 			return state, err
 		}
 		err = c.stop(ctx, container, a, phase == api.NodePlanPhaseForceStop, releaseSlot)
+		if err != nil && phase == api.NodePlanPhaseStop {
+			// The task may be stopped even if later cleanup failed.
+			observed, readErr := containerState(ctx, container)
+			return observed, errors.Join(err, readErr)
+		}
 	case api.NodePlanPhaseSuspend, api.NodePlanPhaseResume:
 		var t containerd.Task
 		t, err = container.Task(ctx, nil)

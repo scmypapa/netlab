@@ -38,6 +38,7 @@ export const statusLabels: Record<string, string> = {
   deploying: "部署中",
   running: "运行中",
   restarting: "重启中",
+  stopping: "正在停止",
   stopped: "已停止",
   suspended: "已暂停",
   changing: "应用变更",

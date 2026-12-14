@@ -69,7 +69,11 @@ UPDATE environments SET operation_id=$2,status=$3,error=NULL,updated_at=now() WH
 -- name: LockEnvironment :one
 SELECT * FROM environments WHERE id=$1 FOR NO KEY UPDATE;
 -- name: CommitEnvironment :exec
-UPDATE environments SET applied_spec=$2,spec=$2,revision=revision+1,status=$3,draft=NULL,error=$4,updated_at=now() WHERE id=$1;
+UPDATE environments SET applied_spec=$2,spec=$2,revision=revision+1,status=$3,error=$4,
+ draft=CASE WHEN sqlc.arg(protect_draft)::boolean AND
+   (draft->'spec' IS DISTINCT FROM $2 OR draft->'baseRevision' IS DISTINCT FROM to_jsonb(revision))
+   THEN draft ELSE NULL END,
+ updated_at=now() WHERE id=$1;
 -- name: SetEnvironmentState :exec
 UPDATE environments SET status=$2,error=$3,updated_at=now() WHERE id=$1;
 -- name: FinishAuxiliaryOperation :exec

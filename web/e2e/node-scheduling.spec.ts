@@ -43,7 +43,17 @@ test("宿主内存设置使用服务端额度，保存后刷新节点详情", as
     await route.fulfill({ json: response });
   });
   await page.goto("/resources");
-  await page.getByRole("button", { name: /计算节点.*可用/ }).click();
+  const nodeCard = page.getByRole("article", { name: "计算节点", exact: true });
+  await expect(
+    nodeCard.getByText("暂无近期读数", { exact: true }),
+  ).toBeVisible();
+  await expect(nodeCard).toHaveAttribute("data-pressure", "unknown");
+  await nodeCard
+    .getByRole("button", { name: "查看计算节点", exact: true })
+    .click();
+  const details = page.getByRole("dialog", { name: "计算节点" });
+  await expect(details.getByText("可用", { exact: true })).toBeVisible();
+  await expect(details).toContainText("8 个逻辑 CPU");
   const panel = page.getByRole("region", { name: "计算资源分配", exact: true });
   const available = panel.locator("dl > div").filter({ hasText: "可分配内存" });
   const host = panel.locator("dl > div").filter({ hasText: "宿主预留内存" });

@@ -4,16 +4,24 @@ import { useState } from "react";
 import { api, type Node } from "../../api/client";
 import { ErrorMessage } from "../../foundation/Feedback";
 import { memory, reading } from "../../foundation/format";
+import { cpuBudget } from "./nodeBudget";
 import styles from "./NodeInventory.module.css";
 
 export function NodeScheduling({ node }: { node: Node }) {
   const [ratio, setRatio] = useState(node.cpuAllocationRatio);
   const [automatic, setAutomatic] = useState(node.memoryReserveMiB === 0);
-  const [reserve, setReserve] = useState(
-    node.memoryReserveMiB ||
-      node.capacity.memoryMiB - node.allocatableMemoryMiB,
-  );
+  // A configured zero means automatic, not an actual reservation of 0 MiB.
+  const hostReserve = node.capacity.memoryMiB - node.allocatableMemoryMiB;
+  const [reserve, setReserve] = useState(node.memoryReserveMiB || hostReserve);
   const memoryReserveMiB = automatic ? 0 : reserve;
+  const budget = cpuBudget(node);
+  const preview =
+    budget &&
+    ratio !== node.cpuAllocationRatio &&
+    Number.isFinite(ratio) &&
+    ratio >= 1
+      ? budget.logical * ratio
+      : undefined;
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
@@ -35,8 +43,8 @@ export function NodeScheduling({ node }: { node: Node }) {
           <div className={styles.schedulingHeading}>
             <h3>CPU 分配</h3>
             <NumberInput
-              label="CPU 超配上限"
-              aria-label="CPU 超配上限"
+              label="CPU 分配上限"
+              aria-label="CPU 分配上限"
               suffix=" 倍"
               min={1}
               step={0.5}
@@ -48,38 +56,44 @@ export function NodeScheduling({ node }: { node: Node }) {
           <dl>
             <div>
               <dt>已分配</dt>
-              <dd>{reading(node.reserved.cpu)} 核</dd>
+              <dd>{budget ? reading(budget.assigned) + " 核" : "—"}</dd>
             </div>
             <div>
-              <dt>还可分配</dt>
+              <dt>剩余额度</dt>
               <dd>
-                {reading(
-                  Math.max(
-                    0,
-                    node.capacity.cpu * node.cpuAllocationRatio -
-                      node.reserved.cpu,
-                  ),
-                )}{" "}
-                核
+                {budget?.limit !== undefined
+                  ? reading(Math.max(0, budget.limit - budget.assigned)) + " 核"
+                  : "—"}
               </dd>
             </div>
             <div>
-              <dt>分配上限</dt>
-              <dd>{reading(node.capacity.cpu * node.cpuAllocationRatio)} 核</dd>
+              <dt>当前上限</dt>
+              <dd>
+                {budget?.limit !== undefined
+                  ? reading(budget.limit) + " 核"
+                  : "—"}
+              </dd>
             </div>
           </dl>
+          {budget && preview !== undefined && Number.isFinite(preview) && (
+            <output className={styles.proposal} role="status">
+              应用后上限 {reading(preview)} 核。
+              {preview < budget.assigned &&
+                "低于已分配量，现有分配不会被收回。"}
+            </output>
+          )}
         </section>
         <section className={styles.schedulingResource} aria-label="内存分配">
           <div className={styles.schedulingHeading}>
             <h3>内存分配</h3>
           </div>
-          <dl>
+          <dl className={styles.memoryBudget}>
             <div>
               <dt>已分配</dt>
               <dd>{memory(node.reserved.memoryMiB)}</dd>
             </div>
             <div>
-              <dt>还可分配</dt>
+              <dt>剩余额度</dt>
               <dd>
                 {memory(
                   Math.max(
@@ -90,13 +104,17 @@ export function NodeScheduling({ node }: { node: Node }) {
               </dd>
             </div>
             <div>
-              <dt>分配上限</dt>
+              <dt>可分配内存</dt>
               <dd>{memory(node.allocatableMemoryMiB)}</dd>
+            </div>
+            <div>
+              <dt>宿主预留内存</dt>
+              <dd title={`${hostReserve} MiB`}>{memory(hostReserve)}</dd>
             </div>
           </dl>
           <div className={styles.schedulingControls}>
             <div className={styles.memorySetting}>
-              <span id="host-memory-label">系统预留内存</span>
+              <span id="host-memory-label">宿主预留内存</span>
               <SegmentedControl
                 aria-labelledby="host-memory-label"
                 value={automatic ? "automatic" : "custom"}
@@ -109,7 +127,7 @@ export function NodeScheduling({ node }: { node: Node }) {
               />
             </div>
             <NumberInput
-              aria-label="系统预留内存 MiB"
+              aria-label="宿主预留内存 MiB"
               suffix=" MiB"
               min={1}
               max={node.capacity.memoryMiB - 1}

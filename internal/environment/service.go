@@ -408,7 +408,7 @@ func (s Service) Create(ctx context.Context, identity access.Identity, request a
 			}
 			op, createErr = submitPayload(ctx, q, row, "clone-recovery", nil, payload, request.ClientRequestId)
 		} else {
-			op, createErr = submit(ctx, q, row, "start", nil, spec, request.ClientRequestId, false)
+			op, createErr = submit(ctx, q, row, "start", nil, spec, request.ClientRequestId, false, nil)
 		}
 		if createErr != nil {
 			return api.Environment{}, createErr
@@ -421,13 +421,14 @@ func (s Service) Create(ctx context.Context, identity access.Identity, request a
 	}
 	return Record(row)
 }
-func submit(ctx context.Context, q *queries.Queries, row queries.Environment, kind string, asset *string, spec api.EnvironmentSpec, requestId *string, resetVolumes bool) (queries.Operation, error) {
+func submit(ctx context.Context, q *queries.Queries, row queries.Environment, kind string, asset *string, spec api.EnvironmentSpec, requestId *string, resetVolumes bool, impactID *string) (queries.Operation, error) {
 	raw, err := json.Marshal(struct {
 		Spec         api.EnvironmentSpec `json:"spec"`
 		BeforeStatus string              `json:"beforeStatus"`
 		BeforeSpec   json.RawMessage     `json:"beforeSpec,omitempty"`
 		ResetVolumes bool                `json:"resetVolumes,omitempty"`
-	}{spec, row.Status, row.AppliedSpec, resetVolumes})
+		ImpactID     *string             `json:"impactId,omitempty"`
+	}{spec, row.Status, row.AppliedSpec, resetVolumes, impactID})
 	if err != nil {
 		return queries.Operation{}, err
 	}
@@ -452,6 +453,10 @@ func submitPayload(ctx context.Context, q *queries.Queries, row queries.Environm
 	return op, q.SetEnvironmentOperation(ctx, queries.SetEnvironmentOperationParams{ID: row.ID, OperationID: &op.ID, Status: state})
 }
 func existingRequest(ctx context.Context, q *queries.Queries, id string, requestID *string, kind, asset string, resetVolumes bool) (api.Operation, error) {
+	return existingReviewedRequest(ctx, q, id, requestID, kind, asset, resetVolumes, nil)
+}
+
+func existingReviewedRequest(ctx context.Context, q *queries.Queries, id string, requestID *string, kind, asset string, resetVolumes bool, expected *string) (api.Operation, error) {
 	previous, err := q.GetOperationByRequest(ctx, queries.GetOperationByRequestParams{EnvironmentID: &id, ClientRequestID: requestID})
 	if err != nil {
 		return api.Operation{}, err
@@ -461,12 +466,14 @@ func existingRequest(ctx context.Context, q *queries.Queries, id string, request
 		target = *previous.AssetID
 	}
 	var payload struct {
-		ResetVolumes bool `json:"resetVolumes"`
+		ResetVolumes bool    `json:"resetVolumes"`
+		ImpactID     *string `json:"impactId"`
 	}
 	if err := json.Unmarshal(previous.Payload, &payload); err != nil {
 		return api.Operation{}, err
 	}
-	if previous.Kind != kind || target != asset || payload.ResetVolumes != resetVolumes {
+	if previous.Kind != kind || target != asset || payload.ResetVolumes != resetVolumes ||
+		expected != nil && (payload.ImpactID == nil || *payload.ImpactID != *expected) {
 		return api.Operation{}, ErrConflict
 	}
 	return Operation(previous)
@@ -548,7 +555,7 @@ func (s Service) Action(ctx context.Context, identity access.Identity, id, asset
 			return api.Operation{}, err
 		}
 	}
-	op, err := submit(ctx, q, row, string(request.Action), assetID, spec, request.ClientRequestId, request.ResetVolumes)
+	op, err := submit(ctx, q, row, string(request.Action), assetID, spec, request.ClientRequestId, request.ResetVolumes, nil)
 	if err != nil {
 		return api.Operation{}, err
 	}
@@ -580,6 +587,7 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 	if err != nil {
 		return api.ChangePreview{}, nil, err
 	}
+	preserveAddresses(before, spec)
 	if err = AuthorizeChange(identity, row, before, spec); err != nil {
 		return api.ChangePreview{}, nil, err
 	}
@@ -596,8 +604,10 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 			requestedPools[asset.Id] = *asset.StoragePoolId
 		}
 	}
-	if len(requestedPools) > 0 && current.AppliedSpec != nil {
-		actual, err := s.Queries.ListRuntimeAssets(ctx, id)
+	addressReview := current.AppliedSpec != nil && addressOnly(before, spec)
+	var actual []queries.RuntimeAsset
+	if current.AppliedSpec != nil && (len(requestedPools) > 0 || addressReview) {
+		actual, err = s.Queries.ListRuntimeAssets(ctx, id)
 		if err != nil {
 			return api.ChangePreview{}, nil, err
 		}
@@ -620,7 +630,7 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 		}
 	}
 	if request.Apply && request.ClientRequestId != nil {
-		previous, err := existingRequest(ctx, s.Queries, id, request.ClientRequestId, "change", "", false)
+		previous, err := existingReviewedRequest(ctx, s.Queries, id, request.ClientRequestId, "change", "", false, request.ExpectedImpactId)
 		if err == nil {
 			return api.ChangePreview{}, &previous, nil
 		}
@@ -628,10 +638,21 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 			return api.ChangePreview{}, nil, err
 		}
 	}
-	if request.Apply && int(row.Revision) != request.ExpectedRevision {
+	if int(row.Revision) != request.ExpectedRevision {
 		return api.ChangePreview{}, nil, ErrConflict
 	}
-	preview := Diff(int(row.Revision), before, spec, templates)
+	var preview api.ChangePreview
+	if addressReview && (!request.Apply || request.ExpectedImpactId != nil) {
+		preview, err = AddressPreview(row, spec, templates, actual)
+		if err != nil {
+			return api.ChangePreview{}, nil, err
+		}
+	} else {
+		preview = Diff(int(row.Revision), before, spec, templates)
+	}
+	if expected := request.ExpectedImpactId; expected != nil && (preview.ImpactId == nil || *expected != *preview.ImpactId) {
+		return preview, nil, ErrConflict
+	}
 	if !request.Apply {
 		return preview, nil, nil
 	}
@@ -646,7 +667,7 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 		return preview, nil, err
 	}
 	if request.ClientRequestId != nil {
-		previous, err := existingRequest(ctx, q, id, request.ClientRequestId, "change", "", false)
+		previous, err := existingReviewedRequest(ctx, q, id, request.ClientRequestId, "change", "", false, request.ExpectedImpactId)
 		if err == nil {
 			return preview, &previous, nil
 		}
@@ -666,6 +687,14 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 	if err = CheckVolumeUses(ctx, q, spec.Assets, id); err != nil {
 		return preview, nil, err
 	}
+	if request.ExpectedImpactId != nil {
+		if err = AuthorizeChange(identity, row, before, spec); err != nil {
+			return preview, nil, err
+		}
+		if err = verifyAddressImpact(ctx, q, row, spec, *request.ExpectedImpactId); err != nil {
+			return preview, nil, err
+		}
+	}
 	if row.AppliedSpec == nil {
 		if err = RequireIdle(ctx, q, id); err != nil {
 			return preview, nil, err
@@ -682,7 +711,7 @@ func (s Service) Change(ctx context.Context, identity access.Identity, id string
 		}
 		return preview, nil, tx.Commit(ctx)
 	}
-	op, err := submit(ctx, q, row, "change", nil, spec, request.ClientRequestId, false)
+	op, err := submit(ctx, q, row, "change", nil, spec, request.ClientRequestId, false, request.ExpectedImpactId)
 	if err != nil {
 		return preview, nil, err
 	}

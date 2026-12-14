@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Schema } from "../../api/client";
 import { ErrorMessage, Loading } from "../../foundation/Feedback";
+import { storageSize } from "./PoolLevel";
 import styles from "./StorageWorkspace.module.css";
 
 export function CephDetails({
@@ -106,7 +107,7 @@ export function CephDetails({
                 {message}
               </div>
             ))}
-            <div className={styles.metrics}>
+            <div className={styles.replicaLine}>
               <div>
                 <strong>
                   {value.osdsUp} / {value.osdsTotal}
@@ -136,18 +137,30 @@ export function CephDetails({
                           : d.state}
                     </span>
                   </div>
-                  <Progress
-                    aria-label={`${d.name} 使用率`}
-                    size={6}
-                    value={(d.usedBytes / d.capacityBytes) * 100}
-                    color={
-                      d.state === "up" ? "var(--accent)" : "var(--negative)"
-                    }
-                  />
-                  <span>
-                    {Math.floor(d.usedBytes / 2 ** 30)} /{" "}
-                    {Math.floor(d.capacityBytes / 2 ** 30)} GiB
-                  </span>
+                  {d.capacityBytes > 0 &&
+                  Number.isFinite(d.capacityBytes) &&
+                  d.usedBytes >= 0 &&
+                  d.usedBytes <= d.capacityBytes ? (
+                    <>
+                      <Progress
+                        aria-label={`${d.name} 使用率`}
+                        size={6}
+                        value={(d.usedBytes / d.capacityBytes) * 100}
+                        color={
+                          d.state === "up" ? "var(--chart-1)" : "var(--muted)"
+                        }
+                      />
+                      <span>
+                        {storageSize(d.usedBytes)} /{" "}
+                        {storageSize(d.capacityBytes)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <div />
+                      <span>容量暂不可用</span>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

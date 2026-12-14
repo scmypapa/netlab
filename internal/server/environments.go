@@ -62,6 +62,22 @@ func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request, identity
 	if err != nil {
 		return err
 	}
+	if row.OperationID != nil && operation.LiveStatus(row) {
+		op, readErr := s.Queries.GetOperation(r.Context(), *row.OperationID)
+		if readErr != nil {
+			return readErr
+		}
+		if op.Kind == "stop" {
+			assets, readErr := s.Queries.ListRuntimeAssetStates(r.Context(), row.ID)
+			if readErr != nil {
+				return readErr
+			}
+			row.Status, _, err = operation.ProjectStop(row, op, assets, false)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	result, err := environment.VisibleRecord(row, visible)
 	if err != nil {
 		return err
@@ -117,12 +133,24 @@ func (s *Server) environmentState(w http.ResponseWriter, r *http.Request, identi
 		if err != nil {
 			return err
 		}
+		var progress *api.StopProgress
+		retryable := operation.Retryable(identity, op, row)
+		if op.Kind == "stop" {
+			result.Status, progress, err = operation.ProjectStop(row, op, assets, retryable)
+			if err != nil {
+				return err
+			}
+			if op.Phase != "queued" {
+				retryable = progress != nil && len(progress.RetryAssetIds) > 0
+			}
+		}
 		if visible == nil || (op.AssetID != nil && visible[*op.AssetID]) {
 			record, err := environment.Operation(op)
 			if err != nil {
 				return err
 			}
-			record.Retryable = operation.Retryable(identity, op, row)
+			record.Retryable = retryable
+			result.StopProgress = progress
 			if visible != nil && record.Results != nil {
 				filtered := slices.DeleteFunc(*record.Results, func(item api.ExecutionResult) bool { return !visible[item.AssetId] })
 				record.Results = &filtered
@@ -224,7 +252,10 @@ func (s *Server) listOperations(w http.ResponseWriter, r *http.Request, identity
 		if err != nil {
 			return err
 		}
-		item.Retryable = operation.Retryable(identity, row.Operation, queries.Environment{ProjectID: row.ProjectID, OwnerID: row.OwnerID, OperationID: &row.CurrentOperationID})
+		item.Retryable, err = s.operationRetryable(r, identity, row.Operation, queries.Environment{ProjectID: row.ProjectID, OwnerID: row.OwnerID, OperationID: &row.CurrentOperationID})
+		if err != nil {
+			return err
+		}
 		result = append(result, item)
 	}
 	return writeJSON(w, http.StatusOK, result)
@@ -254,12 +285,41 @@ func (s *Server) getOperation(w http.ResponseWriter, r *http.Request, identity a
 	if err != nil {
 		return err
 	}
-	result.Retryable = operation.Retryable(identity, row, runtime)
+	result.Retryable, err = s.operationRetryable(r, identity, row, runtime)
+	if err != nil {
+		return err
+	}
 	return writeJSON(w, http.StatusOK, result)
 }
 
+func (s *Server) operationRetryable(r *http.Request, identity access.Identity, op queries.Operation, env queries.Environment) (bool, error) {
+	mayRetry := operation.Retryable(identity, op, env)
+	if !mayRetry || op.Kind != "stop" || op.Phase == "queued" || op.EnvironmentID == nil {
+		return mayRetry, nil
+	}
+	if env.ID == "" { // operation list carries only the scope and current ID
+		var err error
+		env, err = s.Queries.GetEnvironment(r.Context(), *op.EnvironmentID)
+		if err != nil {
+			return false, err
+		}
+	}
+	rows, err := s.Queries.ListRuntimeAssetStates(r.Context(), env.ID)
+	if err != nil {
+		return false, err
+	}
+	progress, err := operation.StopProgress(op, env, environment.CurrentInstances(rows), mayRetry)
+	return progress != nil && len(progress.RetryAssetIds) > 0, err
+}
+
 func (s *Server) retryOperation(w http.ResponseWriter, r *http.Request, identity access.Identity) error {
-	result, err := (operation.Service{Pool: s.Pool, Queries: s.Queries}).Retry(r.Context(), identity, r.PathValue("id"))
+	var request *api.StopRetryRequest
+	if r.ContentLength != 0 {
+		if err := decode(w, r, &request); err != nil {
+			return err
+		}
+	}
+	result, err := (operation.Service{Pool: s.Pool, Queries: s.Queries}).RetryWithExpectation(r.Context(), identity, r.PathValue("id"), request)
 	if err != nil {
 		return err
 	}

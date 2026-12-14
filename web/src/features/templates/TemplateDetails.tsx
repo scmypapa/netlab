@@ -3,14 +3,20 @@ import { ActionIcon, Button, Group, Modal } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Monitor, RotateCw, Trash2 } from "lucide-react";
+import { Monitor, RotateCw, Trash2, Pin, PinOff } from "lucide-react";
 import { api, type Template } from "../../api/client";
 import { ErrorMessage, Loading } from "../../foundation/Feedback";
 import { StorageLocations } from "../../foundation/StorageLocations";
-import { memory } from "../../foundation/format";
+import { memory, reading } from "../../foundation/format";
 import { Status } from "../../foundation/Status";
 import { allowsProject } from "../access/permissions";
 import styles from "./Templates.module.css";
+import { TemplatePlate } from "./TemplatePlate";
+
+export type TemplateSample = Pick<
+  Template,
+  "id" | "version" | "name" | "kind" | "resources"
+>;
 
 const initializationNames = {
   none: "保留镜像配置",
@@ -20,9 +26,13 @@ const initializationNames = {
 
 export function TemplateDetails({
   template,
+  baseline,
+  onBaseline,
   onClose,
 }: {
   template: Template;
+  baseline?: TemplateSample;
+  onBaseline: (target?: TemplateSample) => void;
   onClose: () => void;
 }) {
   const hardware = template.hardware;
@@ -90,27 +100,33 @@ export function TemplateDetails({
     template.source.startsWith("/") || template.source.startsWith("file:");
   return (
     <section className={styles.detail} role="region" aria-label="资产模板">
-      <div className={styles.detailHeading}>
-        <div>
-          <h2>{template.name}</h2>
-          <span>
-            {template.kind === "vm" ? <Monitor size={16} /> : <Box size={16} />}
-            {template.os}
-            <Status value={template.state ?? "importing"} />
-          </span>
+      <div className={styles.identity}>
+        <TemplatePlate kind={template.kind} />
+        <div className={styles.product}>
+          <div className={styles.detailHeading}>
+            <div>
+              <h2>{template.name}</h2>
+              <Status value={template.state ?? "importing"} />
+            </div>
+            {identity.data?.administrator &&
+              template.state !== "importing" &&
+              template.state !== "deleting" && (
+                <ActionIcon
+                  variant="subtle"
+                  color="red"
+                  aria-label="删除模板"
+                  onClick={() => setConfirming(true)}
+                >
+                  <Trash2 size={17} />
+                </ActionIcon>
+              )}
+          </div>
+          <TemplateSpecs
+            template={template}
+            baseline={baseline}
+            onBaseline={onBaseline}
+          />
         </div>
-        {identity.data?.administrator &&
-          template.state !== "importing" &&
-          template.state !== "deleting" && (
-            <ActionIcon
-              variant="subtle"
-              color="red"
-              aria-label="删除模板"
-              onClick={() => setConfirming(true)}
-            >
-              <Trash2 size={17} />
-            </ActionIcon>
-          )}
       </div>
       {template.error && (
         <div className="template-failure" role="alert">
@@ -131,26 +147,6 @@ export function TemplateDetails({
             <ErrorMessage error={install.error} />
           </>
         )}
-      <div className={styles.specs}>
-        <div>
-          <strong>
-            {template.resources.cpu}
-            <span> 核</span>
-          </strong>
-          <span>CPU</span>
-        </div>
-        <div>
-          <strong>{memory(template.resources.memoryMiB)}</strong>
-          <span>内存</span>
-        </div>
-        <div>
-          <strong>
-            {template.resources.diskGiB}
-            <span> GiB</span>
-          </strong>
-          <span>{template.kind === "container" ? "磁盘预算" : "磁盘容量"}</span>
-        </div>
-      </div>
       {identity.data?.administrator && (
         <div className={styles.detailColumns}>
           {template.kind === "vm" && template.state === "ready" && (
@@ -242,6 +238,12 @@ export function TemplateDetails({
         <section className={styles.section}>
           <h3>镜像来源</h3>
           <dl className={styles.meta}>
+            {template.os && (
+              <>
+                <dt>操作系统</dt>
+                <dd>{template.os}</dd>
+              </>
+            )}
             <dt>格式</dt>
             <dd className={styles.technical}>
               {template.format?.toUpperCase() ??
@@ -301,5 +303,98 @@ export function TemplateDetails({
         </Group>
       </Modal>
     </section>
+  );
+}
+
+function delta(current: number, original: number, unit: string, scale = 1) {
+  const diff = current - original;
+  return !diff
+    ? "相同"
+    : (diff > 0 ? "+" : "−") + reading(Math.abs(diff), scale) + " " + unit;
+}
+function TemplateSpecs({
+  template,
+  baseline,
+  onBaseline,
+}: {
+  template: Template;
+  baseline?: TemplateSample;
+  onBaseline: (target?: TemplateSample) => void;
+}) {
+  const selected = template.resources;
+  const original = baseline?.resources;
+  const crossKind = baseline && baseline.kind !== template.kind;
+  const same =
+    baseline?.id === template.id && baseline.version === template.version;
+  const compare = original && !same;
+  return (
+    <>
+      <dl className={styles.specs} aria-label="模板配置">
+        <div>
+          <dt>CPU</dt>
+          <dd>
+            {selected.cpu} <span>核</span>
+          </dd>
+          {compare && (
+            <dd className={styles.delta}>
+              {delta(selected.cpu, original.cpu, "核")}
+            </dd>
+          )}
+        </div>
+        <div>
+          <dt>内存</dt>
+          <dd>{memory(selected.memoryMiB)}</dd>
+          {compare && (
+            <dd className={styles.delta}>
+              {delta(selected.memoryMiB, original.memoryMiB, "GiB", 1024)}
+            </dd>
+          )}
+        </div>
+        <div>
+          <dt>{template.kind === "container" ? "磁盘预算" : "磁盘容量"}</dt>
+          <dd>
+            {selected.diskGiB} <span>GiB</span>
+          </dd>
+          {compare && (
+            <dd className={styles.delta}>
+              {crossKind ? (
+                <span
+                  title="容器磁盘预算与虚拟机磁盘容量不能直接相减"
+                  aria-label="容器磁盘预算与虚拟机磁盘容量不可直接对比"
+                >
+                  不可对比
+                </span>
+              ) : (
+                delta(selected.diskGiB, original.diskGiB, "GiB")
+              )}
+            </dd>
+          )}
+        </div>
+      </dl>
+      <div className={styles.baseline}>
+        <button
+          type="button"
+          onClick={() => {
+            const { id, version, name, kind, resources } = template;
+            onBaseline(
+              baseline ? undefined : { id, version, name, kind, resources },
+            );
+          }}
+          title={
+            baseline ? "清除已固定的配置快照" : "固定当前配置，再选另一模板比较"
+          }
+          aria-pressed={!!baseline}
+        >
+          {baseline ? <PinOff size={15} /> : <Pin size={15} />}
+          {baseline ? "取消固定" : "固定对比"}
+        </button>
+        {baseline && (
+          <span role="status">
+            {same ? "已固定" : "对比"} <strong>{baseline.name}</strong> · v
+            {baseline.version}
+          </span>
+        )}
+      </div>
+    </>
   );
 }

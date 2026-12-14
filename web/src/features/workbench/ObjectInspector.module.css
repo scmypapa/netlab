@@ -236,3 +236,197 @@
     flex-basis: 100%;
   }
 }
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  min-height: 49px;
+  border-bottom: 1px solid var(--line);
+  margin-inline: 16px;
+}
+.tabs button {
+  font: 500 14px/20px var(--font-ui);
+  padding: 14px 0 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.tabs button:hover {
+  color: var(--text);
+}
+
+.inspector {
+  color: var(--text);
+  width: clamp(326px, 25vw, 368px);
+  flex-basis: clamp(326px, 25vw, 368px);
+}
+.inspector [data-network="true"] .symbol {
+  display: none;
+}
+.inspector .identity {
+  grid-template-columns: minmax(0, max-content) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 8px 14px;
+}
+.inspector .identity h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 650;
+}
+.inspector .identity .address {
+  grid-column: 1/-1;
+}
+
+.inspector [data-network="true"] .actions {
+  gap: 7px;
+  border-bottom: 0;
+  padding-bottom: 10px;
+}
+.inspector [data-network="true"] .actions :global(button) {
+  border: 0;
+  color: var(--sub);
+  background: none;
+}
+.inspector [data-network="true"] .actions :global(button:hover) {
+  background: var(--surface-hover);
+}
+.inspector [data-network="true"] .connect > button {
+  padding-inline: 5px;
+}
+.inspector [data-network="true"] .connect > button:last-child {
+  width: 22px;
+}
+.inspector .tabs {
+  gap: clamp(28px, 3.5vw, 54px);
+}
+@media (min-width: 1050px) {
+  .inspector {
+    height: 100%;
+    border: none;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .inspector .header {
+    padding: 24px 24px 16px;
+  }
+  .inspector .actions {
+    padding-inline: 24px;
+  }
+  .inspector .body {
+    padding: 0 24px 20px;
+  }
+  .inspector .tabs {
+    margin-inline: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .inspector {
+    width: 100%;
+    flex-basis: 100%;
+  }
+}
+
+.inspector [data-featured="true"] .symbol {
+  display: none;
+}
+.inspector [data-featured="true"] .header {
+  align-items: center;
+}
+.inspector
+  [data-featured="true"]
+  .actions
+  > button:not(:last-child):not(:only-child)[aria-label] {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+}
+.inspector
+  [data-featured="true"]
+  .actions
+  > button:not(:last-child):not(:only-child)[aria-label]:not(:disabled):is(
+    :hover,
+    :focus-visible
+  ) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.inspector [data-featured="true"] .actions > button:disabled {
+  opacity: 0.5;
+}
+.inspector .details :global(.mantine-Accordion-control) {
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.inspector .details {
+  margin-top: 0;
+  padding-top: 4px;
+  border-top: 0;
+}
+.inspector [data-featured="true"] .identity h2 {
+  font-size: 26px;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+}
+.inspector [data-featured="true"] .actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 14px;
+  border-bottom: 0;
+}
+.inspector [data-network="false"] .connect > button {
+  background: var(--action);
+  color: white;
+  border: none;
+}
+.inspector [data-network="false"] .connect > button:first-child {
+  padding-inline: 14px;
+}
+.inspector [data-network="false"] .connect > button:last-child {
+  width: 28px;
+}
+.inspector [data-network="false"] .connect > button:disabled {
+  opacity: 0.52;
+}
+.inspector [data-network="false"] .connect > button:not(:disabled):hover {
+  background: var(--action);
+  filter: brightness(1.08);
+}
+.inspector [data-featured] .resources div {
+  background: none;
+  border: 0;
+  padding-inline: 0;
+}
+.inspector [data-featured] .resources dd {
+  font-family: var(--font-ui);
+  font-size: 16px;
+}
+.inspector [data-featured] .section .item {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  padding-inline: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inspector [data-featured="true"] {
+    animation: present 240ms cubic-bezier(0.2, 0.74, 0.24, 1);
+  }
+  @keyframes present {
+    from {
+      transform: translateX(12px);
+      opacity: 0.52;
+    }
+  }
+}
