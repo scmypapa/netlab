@@ -351,6 +351,30 @@ test("环境、模板、节点与存储采用各自工作布局，适配日夜�
   expect(errors).toEqual([]);
 });
 
+test("长模板目录按行滚动，图标与信息不被裁切", async ({ page }) => {
+  await fixture(page);
+  const list = Array.from({ length: 24 }, (_, index) => ({
+    ...templates[0],
+    id: String(index),
+    name: "Windows Server 2022 测试模板 " + index,
+  }));
+  await page.route("**/api/v1/templates?*", (route) =>
+    route.fulfill({ json: list }),
+  );
+  await page.goto("/templates");
+  const rows = page.getByLabel("资产模板目录").locator("button[aria-pressed]");
+  await expect(rows).toHaveCount(20);
+  expect(
+    await rows.evaluateAll((items) =>
+      items.every(
+        (row) => row.scrollHeight <= row.clientHeight && row.clientHeight > 38,
+      ),
+    ),
+  ).toBe(true);
+  await rows.first().press("End");
+  await expect(rows.last()).toBeInViewport();
+});
+
 test("模板只读入口与安装权限保持服务端边界", async ({ page }) => {
   const identity: Identity = {
     id: "user",

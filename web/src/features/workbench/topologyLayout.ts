@@ -15,23 +15,34 @@ export async function layoutTopology(
   engine: Pick<ELK, "layout">,
 ) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  const fonts =
+    typeof document !== "undefined"
+      ? getComputedStyle(document.documentElement)
+      : null;
+  const ui = fonts?.getPropertyValue("--font-ui") || "sans-serif";
+  const mono = fonts?.getPropertyValue("--font-mono") || "monospace";
+  const addressFont = `450 14px ${mono}`;
   const dimensions = new Map(
     nodes.map((node) => {
       const base = topologyNodeSize[node.type!];
-      const content = Math.max(
-        canvasLabelWidth(node.data.label),
-        canvasLabelWidth(
-          node.data.secondary,
-          '11px "JetBrains Mono Variable", monospace',
-        ),
+      const network = node.type === "network";
+      const router = node.type === "router";
+      const fontSize = network ? 17 : router ? 18 : 16;
+      const label = canvasLabelWidth(
+        node.data.label,
+        `620 ${fontSize}px ${ui}`,
       );
+      const address = canvasLabelWidth(node.data.secondary, addressFont);
+      // Reserve the glyph, gaps and status icon before laying out the LAN.
+      const inset = network ? 76 : router ? 142 : 124;
       return [
         node.id,
         {
           id: node.id,
           width: Math.max(
             base.width,
-            Math.ceil(content * 1.2) + (node.type === "network" ? 116 : 110),
+            label + inset,
+            address + (network ? 40 : 144),
           ),
           height: base.height,
         },
@@ -61,7 +72,15 @@ export async function layoutTopology(
   }
   // A single dual-homed boundary is easier to read between the two LANs.
   // This is a geometry rule, independent of names, addresses and input order.
-  const pair = pairedNetworks(nodes, edges, groups, parents, dimensions);
+  const pair = pairedNetworks(
+    nodes,
+    edges,
+    groups,
+    parents,
+    dimensions,
+    ui,
+    addressFont,
+  );
   if (pair) return pair;
   const local = new Map<string, XYPosition>();
   const blocks: { id: string; width: number; height: number }[] = [];
@@ -212,6 +231,8 @@ function pairedNetworks(
   groups: Map<string, string[]>,
   parents: Map<string, string>,
   dimensions: Map<string, { id: string; width: number; height: number }>,
+  ui: string,
+  addressFont: string,
 ) {
   const networks = nodes.filter((n) => n.type === "network");
   const routers = nodes.filter((n) => n.type === "router");
@@ -256,7 +277,8 @@ function pairedNetworks(
     250,
     dimensions.get(hub.id)!.width,
     router ? dimensions.get(router.id)!.width : 0,
-    ...ports.map((n) => canvasLabelWidth(n.address) + 116),
+    canvasLabelWidth(hub.data.label, `620 20px ${ui}`) + 32,
+    ...ports.map((n) => canvasLabelWidth(n.address, addressFont) + 116),
   );
   const gap = 57,
     top = router ? 141 : 0,

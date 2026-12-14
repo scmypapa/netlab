@@ -21,6 +21,19 @@ SELECT count(*) FROM principals WHERE kind='user' AND administrator AND NOT disa
 DELETE FROM credentials WHERE principal_id=$1;
 -- name: DeletePrincipalGrants :exec
 DELETE FROM grants WHERE principal_id=$1;
+-- name: ListNamedGrants :many
+SELECT g.scope_kind, g.scope_id, g.permissions,
+ COALESCE(CASE g.scope_kind
+   WHEN 'project' THEN p.name
+   WHEN 'environment' THEN e.name
+   WHEN 'asset' THEN e.name || ' / ' || (
+     SELECT a->>'name' FROM jsonb_array_elements(COALESCE(e.applied_spec,e.spec)->'assets') AS a
+     WHERE a->>'id'=split_part(g.scope_id,'/',2))
+ END,'')::text AS scope_name
+FROM grants g
+LEFT JOIN projects p ON g.scope_kind='project' AND p.id=g.scope_id
+LEFT JOIN environments e ON g.scope_kind IN ('environment','asset') AND e.id=split_part(g.scope_id,'/',1)
+WHERE g.principal_id=$1 ORDER BY g.scope_kind,scope_name,g.scope_id;
 -- name: DisablePrincipal :exec
 UPDATE principals SET disabled=true WHERE id=$1;
 -- name: ListEnvironmentGrants :many

@@ -1689,6 +1689,8 @@ export interface components {
       /** @enum {string} */
       scopeKind: "project" | "environment" | "asset";
       scopeId: string;
+      /** @description Project, environment or environment / asset name for direct grants */
+      readonly scopeName?: string;
       permissions: components["schemas"]["Permission"][];
     };
     RolePreset: {

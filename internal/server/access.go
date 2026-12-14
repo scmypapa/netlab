@@ -77,7 +77,7 @@ func (s *Server) principalGrants(w http.ResponseWriter, r *http.Request, identit
 	if _, err := s.Queries.GetPrincipal(r.Context(), id); err != nil {
 		return err
 	}
-	rows, err := s.Queries.GetGrants(r.Context(), id)
+	rows, err := s.Queries.ListNamedGrants(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -87,7 +87,7 @@ func (s *Server) principalGrants(w http.ResponseWriter, r *http.Request, identit
 		for i, p := range g.Permissions {
 			permissions[i] = api.Permission(p)
 		}
-		result = append(result, api.ScopeGrant{ScopeKind: api.ScopeGrantScopeKind(g.ScopeKind), ScopeId: g.ScopeID, Permissions: permissions})
+		result = append(result, api.ScopeGrant{ScopeKind: api.ScopeGrantScopeKind(g.ScopeKind), ScopeId: g.ScopeID, ScopeName: g.ScopeName, Permissions: permissions})
 	}
 	return writeJSON(w, http.StatusOK, result)
 }

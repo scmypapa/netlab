@@ -459,6 +459,12 @@ function Workbench({ id }: { id: string }) {
     spec.assets.length || spec.networks.length || spec.routers?.length,
   );
   const latestOperation = operation ?? workbench.operations.data?.[0];
+  const stopResolved =
+    stop &&
+    !reviewStop &&
+    operation?.state === "failed" &&
+    (operation.phase === "control" || operation.phase === "settle");
+  const taskState = stopResolved ? undefined : latestOperation?.state;
   const switchView = (value: typeof view) => {
     if (address.applying) return;
     feature.leave();
@@ -1034,14 +1040,14 @@ function Workbench({ id }: { id: string }) {
                 className={styles.taskButton}
                 aria-label="运行任务"
                 title="运行任务"
-                data-state={latestOperation?.state}
+                data-state={taskState}
                 aria-expanded={tasksOpened}
                 onClick={() => setTasksOpened(true)}
               >
                 <ListChecks size={16} />
                 <span>运行任务</span>
-                {latestOperation && latestOperation.state !== "succeeded" && (
-                  <Status value={latestOperation.state} />
+                {taskState && taskState !== "succeeded" && (
+                  <Status value={taskState} />
                 )}
               </button>
             </div>
@@ -1051,12 +1057,13 @@ function Workbench({ id }: { id: string }) {
       {errors.map((error, index) => (
         <ErrorMessage key={index} error={error} />
       ))}
-      {environment.error && (
-        <div className={styles.error} role="alert">
-          <span>{environment.error}</span>
-          <button onClick={() => setTasksOpened(true)}>查看任务</button>
-        </div>
-      )}
+      {environment.error &&
+        !(stopResolved && environment.operationId === stop.operationId) && (
+          <div className={styles.error} role="alert">
+            <span>{environment.error}</span>
+            <button onClick={() => setTasksOpened(true)}>查看任务</button>
+          </div>
+        )}
       <div className={styles.body}>
         <section
           className={styles.canvas}

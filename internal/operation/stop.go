@@ -314,5 +314,9 @@ func finishStop(ctx context.Context, q *queries.Queries, op queries.Operation, p
 			detail = &message
 		}
 	}
-	return detail, q.SetEnvironmentState(ctx, queries.SetEnvironmentStateParams{ID: env.ID, Status: status, Error: detail})
+	liveError := detail
+	if len(progress.ConfirmedAssetIds) > 0 && len(progress.PendingAssetIds) == 0 && (op.Phase == "control" || op.Phase == "settle") {
+		liveError = nil
+	}
+	return detail, q.SetEnvironmentState(ctx, queries.SetEnvironmentStateParams{ID: env.ID, Status: status, Error: liveError})
 }

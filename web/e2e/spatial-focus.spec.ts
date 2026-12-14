@@ -56,6 +56,62 @@ async function restored(
   ).toBeVisible();
 }
 
+test("长名称和状态图标分开，空间视图平移、旋转、聚焦后可复原", async ({
+  page,
+}) => {
+  const f = await lab(page);
+  const name = "风机就地控制柜2";
+  f.env.spec.assets[1].name = name;
+  await page.goto("/environments/order");
+  const title = page
+    .locator(".react-flow__node")
+    .getByText(name, { exact: true });
+  await expect(title).toBeVisible();
+  const gap = await title.evaluate((label) => {
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const icon = label.closest("[data-kind]")!.querySelector('[role="img"]')!;
+    return (
+      icon.getBoundingClientRect().left - range.getBoundingClientRect().right
+    );
+  });
+  expect(gap).toBeGreaterThan(1);
+  await button(page, "空间").click();
+  const space = page.getByRole("group", { name: "空间拓扑" });
+  await expect(model(page, "router")).toBeVisible();
+  const width = async () =>
+    Number((await space.getAttribute("viewBox"))!.split(" ")[2]);
+  const before = await width();
+  await space.hover({ position: { x: 18, y: 18 } });
+  await page.mouse.wheel(0, -60);
+  await expect.poll(width).toBeLessThan(before);
+  const enlarged = await camera(space);
+  const box = (await space.boundingBox())!;
+  for (const button of ["left", "middle"] as const) {
+    await page.mouse.move(box.x + 18, box.y + 18);
+    await page.mouse.down({ button });
+    await page.mouse.move(box.x + 78, box.y + 48, { steps: 4 });
+    await page.mouse.up({ button });
+    if (button === "left") {
+      await expect
+        .poll(async () => (await camera(space)).view)
+        .not.toBe(enlarged.view);
+      expect((await camera(space)).locations).toEqual(enlarged.locations);
+    } else {
+      await expect
+        .poll(async () => (await camera(space)).locations)
+        .not.toEqual(enlarged.locations);
+    }
+  }
+  const moved = await camera(space),
+    previousWidth = await width();
+  await model(page, "router").click();
+  await expect.poll(width).toBeLessThan(previousWidth);
+  await space.click({ position: { x: 18, y: 18 } });
+  await expect.poll(() => camera(space)).toEqual(moved);
+  expect(f.writes).toEqual([]);
+});
+
 test("点击虚机只做展示，收展操作栏与关闭都不改动原视角或资产", async ({
   page,
 }) => {

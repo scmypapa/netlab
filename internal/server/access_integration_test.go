@@ -138,6 +138,13 @@ func TestAccessAPIWithPostgreSQL(t *testing.T) {
 	assets := []string{"one"}
 	grants := []api.EnvironmentGrant{{PrincipalId: user.Id, Permissions: []api.Permission{api.PermissionRead}}, {PrincipalId: user.Id, Permissions: []api.Permission{api.PermissionOperate, api.PermissionSession}, AssetIds: &assets}}
 	call("PUT", "/environments/env-a/grants", admin, grants, 204)
+	var named []api.ScopeGrant
+	if err := json.Unmarshal(call("GET", "/principals/"+user.Id+"/grants", admin, nil, 200), &named); err != nil {
+		t.Fatal(err)
+	}
+	if len(named) != 2 || named[0].ScopeName != "A / One" || named[1].ScopeName != "A" {
+		t.Fatalf("grant names: %+v", named)
+	}
 	call("GET", "/environments/env-a", userSession, nil, 200)
 	call("GET", "/environments/env-b", userSession, nil, 403)
 	call("GET", "/environments/env-a/grants", userSession, nil, 403)
@@ -431,6 +438,7 @@ func TestAccessAPIWithPostgreSQL(t *testing.T) {
 		call("PUT", "/principals/"+user.Id, admin, api.UpdateUser{Name: "operator", Grants: &grants}, 204)
 		call("GET", "/environments/env-b", login("operator", password), nil, 200)
 		var actual []api.ScopeGrant
+		grants[0].ScopeName = "默认项目"
 		if err := json.Unmarshal(call("GET", "/principals/"+user.Id+"/grants", admin, nil, 200), &actual); err != nil || !reflect.DeepEqual(actual, grants) {
 			t.Fatalf("grants=%+v error=%v", actual, err)
 		}

@@ -154,12 +154,11 @@
   gap: 12px;
   min-width: 0;
 }
-.peek code {
+.peek dt span {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
-  color: var(--muted);
-  font-size: 12px;
+  font-weight: 550;
+  color: var(--text);
   white-space: normal;
   overflow-wrap: anywhere;
 }

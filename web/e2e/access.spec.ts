@@ -461,10 +461,22 @@ test("只展开指定账号的直接授权，读取失败可重试，不写账�
   const calls = await fixture(page);
   let reads = 0;
   const grants = [
-    { scopeKind: "project", scopeId: "default", permissions: ["read"] },
+    {
+      scopeKind: "project",
+      scopeId: "default",
+      scopeName: "默认项目",
+      permissions: ["read"],
+    },
+    {
+      scopeKind: "environment",
+      scopeId: "env",
+      scopeName: "东南风电",
+      permissions: ["read"],
+    },
     {
       scopeKind: "asset",
       scopeId: "env/one",
+      scopeName: "东南风电 / 日志服务器",
       permissions: ["read", "operate"],
     },
   ];
@@ -489,7 +501,8 @@ test("只展开指定账号的直接授权，读取失败可重试，不写账�
   await expect(summary).toContainText("暂时无法读取授权");
   await expect(summary).not.toContainText("未配置直接授权");
   await summary.getByRole("button", { name: "重新读取", exact: true }).click();
-  await expect(summary).toContainText("env/one");
+  await expect(summary).toContainText("东南风电 / 日志服务器");
+  await expect(summary).not.toContainText("env");
   await expect(summary).toContainText("查看环境、启停与重启");
   await page.setViewportSize({ width: 345, height: 810 });
   expect(
