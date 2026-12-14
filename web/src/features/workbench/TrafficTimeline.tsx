@@ -18,6 +18,17 @@ export function TrafficTimeline({
   colors: string[];
 }) {
   const [focusedAsset, setFocusedAsset] = useState<string>();
+  if (
+    !history.series.some(
+      (item) => measures.includes(item.metric) && item.points.length,
+    )
+  ) {
+    return (
+      <div className={styles.noRates} role="status">
+        暂无速率样本
+      </div>
+    );
+  }
   const identities = [
     ...new Set([
       ...names.keys(),
@@ -29,7 +40,31 @@ export function TrafficTimeline({
     : undefined;
   return (
     <>
-      <div className={styles.assetLegend} aria-label="流量资产筛选">
+      <div
+        className={styles.assetLegend}
+        role="group"
+        aria-label="流量资产筛选"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && focus) {
+            event.preventDefault();
+            event.stopPropagation();
+            setFocusedAsset(undefined);
+            return;
+          }
+          if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+          const list = Array.from(
+            event.currentTarget.querySelectorAll("button"),
+          );
+          const index = list.findIndex((x) => x === event.target);
+          if (index === -1) return;
+          event.preventDefault();
+          const next =
+            (index + list.length + (event.key === "ArrowRight" ? 1 : -1)) %
+            list.length;
+          list[next].focus();
+          if (focus) setFocusedAsset(identities[next]);
+        }}
+      >
         {identities.map((id, index) => (
           <button
             key={id}

@@ -135,14 +135,19 @@ func (q *Queries) ClearCurrentAssets(ctx context.Context, arg ClearCurrentAssets
 }
 
 const commitEnvironment = `-- name: CommitEnvironment :exec
-UPDATE environments SET applied_spec=$2,spec=$2,revision=revision+1,status=$3,draft=NULL,error=$4,updated_at=now() WHERE id=$1
+UPDATE environments SET applied_spec=$2,spec=$2,revision=revision+1,status=$3,error=$4,
+ draft=CASE WHEN $5::boolean AND
+   (draft->'spec' IS DISTINCT FROM $2 OR draft->'baseRevision' IS DISTINCT FROM to_jsonb(revision))
+   THEN draft ELSE NULL END,
+ updated_at=now() WHERE id=$1
 `
 
 type CommitEnvironmentParams struct {
-	ID          string
-	AppliedSpec []byte
-	Status      string
-	Error       *string
+	ID           string
+	AppliedSpec  []byte
+	Status       string
+	Error        *string
+	ProtectDraft bool
 }
 
 func (q *Queries) CommitEnvironment(ctx context.Context, arg CommitEnvironmentParams) error {
@@ -151,6 +156,7 @@ func (q *Queries) CommitEnvironment(ctx context.Context, arg CommitEnvironmentPa
 		arg.AppliedSpec,
 		arg.Status,
 		arg.Error,
+		arg.ProtectDraft,
 	)
 	return err
 }

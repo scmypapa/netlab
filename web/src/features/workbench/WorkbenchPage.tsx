@@ -1,3 +1,5 @@
+import { useMediaQuery } from "@mantine/hooks";
+import { LocateInDiagram } from "./LocateInDiagram";
 import {
   ActionIcon,
   Button,
@@ -5,7 +7,6 @@ import {
   Modal,
   SegmentedControl,
   Select,
-  TextInput,
 } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,32 +14,29 @@ import {
   Box,
   ChevronDown,
   GitBranch,
-  LayoutGrid,
-  List,
   ListChecks,
   MoreHorizontal,
-  Monitor,
   Network,
   Pencil,
   Play,
   Plus,
-  Search,
   Save,
   Trash2,
   KeyRound,
-  Activity,
-  Gauge,
   Router,
   UsersRound,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import {
   api,
+  ApiError,
   type Asset,
   type Network as NetworkModel,
   type Schema,
 } from "../../api/client";
+import { CatalogMark } from "../../foundation/CatalogMark";
+import { CatalogSearch } from "../../foundation/CatalogSearch";
 import { Empty, ErrorMessage, Loading } from "../../foundation/Feedback";
 import motionStyles from "../../foundation/Motion.module.css";
 import { Status } from "../../foundation/Status";
@@ -62,6 +60,7 @@ import { RouterEditor } from "./RouterEditor";
 import { ServiceDrawer } from "./ServiceDrawer";
 import { StorageUsage } from "./StorageUsage";
 import { TaskTray } from "./TaskTray";
+import { readStopEvidence, stopLabel } from "./stopProgress";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { VPNDrawer } from "./VPNDrawer";
 import { ListPagination } from "../../foundation/ListPagination";
@@ -73,6 +72,9 @@ import { connectAsset, connectRouter } from "./topology";
 import { useTopology } from "./useTopology";
 import { useVPNAccess } from "./useVPNAccess";
 import { useWorkbench } from "./useWorkbench";
+import { useAddressEdit } from "./useAddressEdit";
+import { useAssetFocus } from "./useAssetFocus";
+import { portalColor } from "./addresses";
 
 const ObservationWorkspace = lazy(() => import("./ObservationWorkspace"));
 const TrafficWorkspace = lazy(() => import("./TrafficWorkspace"));
@@ -86,14 +88,23 @@ export function WorkbenchPage() {
 
 function Workbench({ id }: { id: string }) {
   const workbench = useWorkbench(id);
+  const handset = useMediaQuery("(max-width:760px)", false, {
+    getInitialValueInEffect: false,
+  });
   const queryClient = useQueryClient();
   const identity = useQuery({ queryKey: ["identity"], queryFn: api.identity });
   const [capturing, setCapturing] = useState<Asset>();
   const [sharing, setSharing] = useState(false);
-  const [selection, setSelection] = useState<string>();
-  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
+  const [picked, setSelection] = useState<string | null>();
+  const [focusRequest, setFocusRequest] = useState<{
+    id: string;
+    keyboard?: boolean;
+  }>();
   const selectObject = (id?: string) => {
-    setSelection(id);
+    if (address.applying) return;
+    feature.leave();
+    address.clear();
+    setSelection(id ?? null);
     setFocusRequest(undefined);
   };
   const [tasksOpened, setTasksOpened] = useState(false);
@@ -119,6 +130,37 @@ function Workbench({ id }: { id: string }) {
     performance = view === "performance";
   const [query, setQuery] = useState("");
   const [assetFilter, setAssetFilter] = useState("all");
+  const rowTrigger = useRef<HTMLButtonElement | null>(null);
+  const inspectRow = (id: string, trigger: HTMLButtonElement | null) => {
+    if (address.applying) return;
+    rowTrigger.current = trigger;
+    selectObject(id);
+    // On a narrow display the detail pane precedes the table. Avoid making
+    // the user scroll past their whole inventory to reach a selected row.
+    if (window.matchMedia("(max-width: 884px)").matches) {
+      const panel = trigger?.closest("[data-catalog]");
+      requestAnimationFrame(() => {
+        const close = panel?.querySelector<HTMLButtonElement>(
+          "aside:not([inert]) [data-dismiss-object]",
+        );
+        close?.focus({ preventScroll: true });
+        close?.closest("aside")?.scrollIntoView({ block: "start" });
+      });
+    }
+  };
+  const closeInspector = () => {
+    if (address.applying) return;
+    selectObject(undefined);
+    if (list && rowTrigger.current?.isConnected) {
+      rowTrigger.current.focus({ preventScroll: true });
+      const trigger = rowTrigger.current;
+      requestAnimationFrame(() => trigger.scrollIntoView({ block: "nearest" }));
+    }
+  };
+  const clearFilters = () => {
+    setQuery("");
+    setAssetFilter("all");
+  };
   const [listKind, setListKind] = useState("assets");
   const [editor, setEditor] = useState<
     "asset" | "network" | "router" | "external" | "external-network"
@@ -126,6 +168,11 @@ function Workbench({ id }: { id: string }) {
   const [editingObject, setEditingObject] = useState(false);
   const [destroying, setDestroying] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [forcedStop, setForcedStop] = useState<{
+    asset: Asset;
+    revision: number;
+    instanceId: string;
+  }>();
   const [recoveryOpened, setRecoveryOpened] = useState(false);
   const [rebuilding, setRebuilding] = useState<Asset>();
   const [migrating, setMigrating] = useState<Asset>();
@@ -162,6 +209,32 @@ function Workbench({ id }: { id: string }) {
     ? workbench.spec
     : (environment?.appliedSpec ??
       environment?.spec ?? { assets: [], networks: [] });
+  const feature = useAssetFocus(
+    picked,
+    setSelection,
+    spec.assets,
+    view === "topology" &&
+      !workbench.editing &&
+      !filesOpened &&
+      !observationOpened,
+  );
+  const featured = feature.current;
+  const selection = useMemo(() => {
+    if (picked !== undefined) return picked ?? undefined;
+    if (view !== "topology" || workbench.editing || spec.networks.length !== 2)
+      return;
+    const bridges = spec.assets.filter(
+      (a) => new Set(a.interfaces.map((n) => n.networkId)).size > 1,
+    );
+    return bridges.length === 1 ? bridges[0].id : undefined;
+  }, [picked, spec, view, workbench.editing]);
+  const colors = useMemo(
+    () =>
+      new Map(
+        spec.networks.map((n) => [n.id, portalColor(spec.networks, n.id)]),
+      ),
+    [spec.networks],
+  );
   const templatesById = useMemo(
     () => new Map(templates.map((template) => [template.id, template])),
     [templates],
@@ -176,46 +249,119 @@ function Workbench({ id }: { id: string }) {
       ),
     [workbench.state.data?.assets],
   );
+  const networkNames = useMemo(
+    () => new Map(spec.networks.map((n) => [n.id, n.name])),
+    [spec.networks],
+  );
   const layout = useTopology(spec, templates, view === "topology");
   const graph = useMemo(
     () => ({
       edges: layout.data?.edges ?? [],
       nodes: (layout.data?.nodes ?? []).map((node) => ({
         ...node,
-        data: { ...node.data, state: assetStates.get(node.id) ?? "draft" },
+        data: {
+          ...node.data,
+          color:
+            colors.get(node.id) ??
+            colors.get(node.parentId ?? "") ??
+            node.data.color,
+          state: assetStates.get(node.id) ?? "draft",
+        },
       })),
     }),
-    [layout.data, assetStates],
+    [layout.data, assetStates, colors],
   );
   const asset = spec.assets.find((item) => item.id === selection);
   const router = spec.routers?.find((item) => item.id === selection);
-  const externalDevices = spec.networks.flatMap((network) =>
-    (network.devices ?? []).map((device) => ({ device, network })),
+  const externalDevices = useMemo(
+    () =>
+      spec.networks.flatMap((network) =>
+        (network.devices ?? []).map((device) => ({ device, network })),
+      ),
+    [spec.networks],
   );
   const externalDevice = externalDevices.find(
     (item) => item.device.id === selection,
   );
-  const listedExternalDevices =
-    assetFilter === "all"
-      ? externalDevices.filter(({ device }) =>
-          `${device.name} ${device.address} ${device.mac}`
-            .toLocaleLowerCase()
-            .includes(query.toLocaleLowerCase()),
-        )
-      : [];
-  const listedAssets = spec.assets.filter(
-    (item) =>
-      (assetFilter === "all" || assetStates.get(item.id) === assetFilter) &&
-      [item.name, ...item.interfaces.map((iface) => iface.address)]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()),
+  const inventoryOpen = list && listKind === "assets";
+  const needle = query.trim().toLocaleLowerCase();
+  const searching = inventoryOpen && needle.length > 0;
+  // Build the search text on demand. Selecting another result, paging or
+  // refining a query must not re-normalize every interface in the inventory.
+  const terms = useMemo(() => {
+    if (!searching) return;
+    const hosts = new Map(
+      workbench.state.data?.assets?.map((a) => [a.assetId, a.nodeId]),
+    );
+    const index = new Map<string, string>();
+    for (const item of spec.assets) {
+      const kind = templatesById.get(item.templateId)?.kind;
+      index.set(
+        item.id,
+        [
+          item.name,
+          hosts.get(item.id),
+          kind === "vm"
+            ? "虚拟机 vm"
+            : kind === "container"
+              ? "容器 container"
+              : "",
+          ...item.interfaces.flatMap((iface) => [
+            iface.address,
+            networkNames.get(iface.networkId),
+          ]),
+        ]
+          .join(" ")
+          .toLocaleLowerCase(),
+      );
+    }
+    for (const { device, network } of externalDevices) {
+      index.set(
+        device.id,
+        `${device.name} ${device.address} ${device.mac} ${network.name} 外部设备`.toLocaleLowerCase(),
+      );
+    }
+    return index;
+  }, [
+    searching,
+    spec.assets,
+    templatesById,
+    workbench.state.data?.assets,
+    networkNames,
+    externalDevices,
+  ]);
+  const results = useMemo(() => {
+    if (!inventoryOpen) return [];
+    const matches = (id: string) => !terms || terms.get(id)?.includes(needle);
+    const assets =
+      !terms && assetFilter === "all"
+        ? spec.assets
+        : spec.assets.filter(
+            (item) =>
+              (assetFilter === "all" ||
+                assetStates.get(item.id) === assetFilter) &&
+              matches(item.id),
+          );
+    if (assetFilter !== "all" || !externalDevices.length) return assets;
+    return [
+      ...assets,
+      ...externalDevices.filter(({ device }) => matches(device.id)),
+    ];
+  }, [
+    inventoryOpen,
+    terms,
+    needle,
+    assetStates,
+    assetFilter,
+    spec.assets,
+    externalDevices,
+  ]);
+  const assetPage = useLocalPage(results, `${id}/${query}/${assetFilter}`);
+  // Slice first. At most one page of rows is split by type per render.
+  const listedAssets = assetPage.data.filter((item) => "templateId" in item);
+  const listedExternalDevices = assetPage.data.filter(
+    (item) => "device" in item,
   );
-  const assetPage = useLocalPage<{ id: string }>(
-    [...listedAssets, ...listedExternalDevices.map(({ device }) => device)],
-    `${id}/${query}/${assetFilter}`,
-  );
-  const visibleAssets = new Set(assetPage.data.map((item) => item.id));
   const fileAsset =
     filesOpened &&
     !workbench.editing &&
@@ -242,21 +388,104 @@ function Workbench({ id }: { id: string }) {
   const network = spec.networks.find((item) => item.id === selection);
   const status =
     workbench.state.data?.status ?? environment?.status ?? "unknown";
-  const busy = ["deploying", "changing", "destroying"].includes(status);
+  const operation = workbench.state.data?.operation;
+  const stop = useMemo(
+    () => readStopEvidence(workbench.state.data),
+    [workbench.state.data],
+  );
+  const reviewStop = Boolean(stop?.pending.length);
+  const uncertainStop =
+    reviewStop || Boolean(workbench.state.data?.stopProgress && !stop);
+  const busy =
+    ["deploying", "changing", "destroying"].includes(status) ||
+    operation?.state === "queued" ||
+    operation?.state === "running" ||
+    workbench.retry.isPending;
+  const forceTarget = workbench.state.data?.assets.find(
+    (item) => item.assetId === forcedStop?.asset.id,
+  );
+  const forceValid = Boolean(
+    forcedStop &&
+    !busy &&
+    !workbench.state.isError &&
+    forcedStop.revision === environment?.revision &&
+    forceTarget?.instanceId === forcedStop.instanceId &&
+    allows(environment, "operate", forcedStop.asset.id),
+  );
+  const address = useAddressEdit({
+    environment,
+    asset,
+    revision: workbench.state.data?.revision,
+    active:
+      !workbench.editing &&
+      !fileAsset &&
+      !observedAsset &&
+      !traffic &&
+      !performance,
+    enabled:
+      canCompose &&
+      !busy &&
+      !uncertainStop &&
+      !workbench.state.isError &&
+      !workbench.action.isPending &&
+      ["running", "stopped", "suspended"].includes(status),
+    refresh: workbench.refresh,
+  });
+  const presentation = {
+    ...feature,
+    open: (key: string, trigger: SVGGraphicsElement) => {
+      if (address.editing) return;
+      address.clear();
+      setFocusRequest(undefined);
+      feature.open(key, trigger);
+    },
+    choose: (key: string) => {
+      if (address.editing || featured?.id === key) return;
+      address.clear();
+      feature.choose(key);
+    },
+    close: () => {
+      if (address.editing) return;
+      address.clear();
+      feature.close();
+    },
+  };
   const activeAction = ["running", "suspended"].includes(status)
     ? status === "suspended"
       ? "resume"
       : "stop"
     : "start";
-  const operation = workbench.state.data?.operation;
+  const hasObjects = Boolean(
+    spec.assets.length || spec.networks.length || spec.routers?.length,
+  );
   const latestOperation = operation ?? workbench.operations.data?.[0];
   const switchView = (value: typeof view) => {
+    if (address.applying) return;
+    feature.leave();
+    address.clear();
     setFocusRequest(undefined);
     setView(value);
     setFilesOpened(false);
     setObservationOpened(false);
   };
+  const locateRow = (objectId: string) => {
+    if (address.applying) return;
+    rowTrigger.current = null;
+    switchView("topology");
+    setSelection(objectId);
+    setFocusRequest({ id: objectId, keyboard: true });
+  };
+  const blockEdit =
+    busy ||
+    uncertainStop ||
+    workbench.state.isError ||
+    status === "destroyed" ||
+    workbench.action.isPending ||
+    address.applying ||
+    !canCompose;
   const beginEdit = () => {
+    if (blockEdit) return;
+    address.clear();
     setView(list ? "assets" : "topology");
     setObservationOpened(false);
     setFilesOpened(false);
@@ -265,6 +494,7 @@ function Workbench({ id }: { id: string }) {
   const adding = (
     kind: "asset" | "network" | "router" | "external" | "external-network",
   ) => {
+    if (!workbench.editing && blockEdit) return;
     if (!workbench.editing) beginEdit();
     setEditingObject(false);
     setEditor(kind);
@@ -456,208 +686,368 @@ function Workbench({ id }: { id: string }) {
         <ErrorMessage error={workbench.environment.error} />
       </main>
     );
+  const paired =
+    handset &&
+    !workbench.editing &&
+    !reviewStop &&
+    !observedAsset &&
+    !featured &&
+    status === "running";
+  const utilities = (
+    <>
+      {environment.permissions?.includes("access") && (
+        <Button
+          variant="default"
+          aria-label="VPN"
+          title="VPN"
+          className={styles.utility}
+          leftSection={<KeyRound size={15} />}
+          onClick={() => setVPNOpened(true)}
+        >
+          VPN
+        </Button>
+      )}
+      {environment.permissions?.includes("manage") && (
+        <Button
+          variant="default"
+          aria-label="共享环境"
+          title="共享环境"
+          className={styles.utility}
+          leftSection={<UsersRound size={15} />}
+          onClick={() => setSharing(true)}
+        >
+          共享
+        </Button>
+      )}
+    </>
+  );
+  const stops =
+    workbench.preview.data?.changes.filter(
+      (item) => item.kind === "asset" && item.requiresStop,
+    ).length ?? 0;
   return (
-    <main className={styles.workbench} data-editing={workbench.editing}>
-      <header className={styles.header}>
-        <div className={styles.identity}>
-          <ActionIcon
-            component={Link}
-            to="/environments"
-            variant="subtle"
-            color="gray"
-            aria-label="返回环境列表"
-          >
-            <ArrowLeft size={18} />
-          </ActionIcon>
-          <div className={styles.title}>
-            <h1>{environment.name}</h1>
-            <Status value={status} />
-            {canRead && (
-              <StorageUsage id={id} revision={environment.revision} />
+    <main
+      className={styles.workbench}
+      data-studio={!!featured}
+      data-workspace={
+        fileAsset ? "files" : observedAsset ? "observation" : view
+      }
+      data-editing={workbench.editing}
+      data-scene={view === "topology" && !fileAsset && !observedAsset}
+      data-catalog={list && !fileAsset && !observedAsset}
+      data-inset={Boolean(fileAsset || observedAsset || performance || traffic)}
+    >
+      <div className={styles.chrome} data-paired={paired}>
+        <header className={styles.header}>
+          <div className={styles.identity}>
+            <ActionIcon
+              component={Link}
+              to="/environments"
+              variant="subtle"
+              color="gray"
+              aria-label="返回环境列表"
+            >
+              <ArrowLeft size={18} />
+            </ActionIcon>
+            <div className={styles.title}>
+              <h1 title={environment.name}>{environment.name}</h1>
+              {stop && reviewStop ? (
+                <button
+                  className={styles.taskButton}
+                  onClick={() => setTasksOpened(true)}
+                  aria-live="polite"
+                >
+                  {stopLabel(stop)}
+                </button>
+              ) : (
+                <Status value={status} />
+              )}
+              {canRead && (
+                <StorageUsage id={id} revision={environment.revision} />
+              )}
+            </div>
+            {workbench.editing && (
+              <span className={styles.editing}>调整中</span>
             )}
           </div>
-          {workbench.editing && <span className={styles.editing}>调整中</span>}
-        </div>
-        <div className={styles.actions}>
-          {environment.permissions?.includes("access") && (
-            <Button
-              variant="default"
-              aria-label="VPN"
-              title="VPN"
-              className={styles.utility}
-              leftSection={<KeyRound size={15} />}
-              onClick={() => setVPNOpened(true)}
-            >
-              VPN
-            </Button>
-          )}
-          {environment.permissions?.includes("manage") && (
-            <Button
-              variant="default"
-              aria-label="共享环境"
-              title="共享环境"
-              className={styles.utility}
-              leftSection={<UsersRound size={15} />}
-              onClick={() => setSharing(true)}
-            >
-              共享
-            </Button>
-          )}
-          {workbench.editing ? (
-            <>
-              <Button
-                variant="default"
-                onClick={() => workbench.saveDraft.mutate()}
-                loading={workbench.saveDraft.isPending}
-              >
-                保存草稿
-              </Button>
-              <Button
-                leftSection={<GitBranch size={15} />}
-                onClick={() => workbench.preview.mutate()}
-                loading={workbench.preview.isPending}
-              >
-                预览变更
-              </Button>
-              <Menu>
-                <Menu.Target>
-                  <ActionIcon variant="default" aria-label="草稿操作">
-                    <MoreHorizontal size={18} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item
-                    leftSection={<Save size={15} />}
-                    onClick={() => setSavingBlueprint(true)}
-                  >
-                    保存为环境模板
-                  </Menu.Item>
-                  <Menu.Item onClick={() => workbench.saveDraft.mutate()}>
-                    返回现场
-                  </Menu.Item>
-                  <Menu.Item
-                    color="red"
-                    leftSection={<Trash2 size={15} />}
-                    onClick={() => workbench.discard.mutate()}
-                  >
-                    放弃草稿
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-            </>
-          ) : (
-            <>
-              {canCompose && (
+          <div className={styles.actions}>
+            {!paired && utilities}
+            {workbench.editing ? (
+              <>
                 <Button
                   variant="default"
-                  leftSection={<Pencil size={15} />}
-                  onClick={beginEdit}
-                  disabled={busy || status === "destroyed"}
+                  onClick={() => workbench.saveDraft.mutate()}
+                  loading={workbench.saveDraft.isPending}
                 >
-                  {environment.draft ? "继续调整" : "调整环境"}
+                  保存草稿
                 </Button>
-              )}
-              {canOperate && (
                 <Button
-                  variant={activeAction === "stop" ? "outline" : "filled"}
-                  color={activeAction === "stop" ? "red" : undefined}
-                  leftSection={
-                    activeAction === "start" ? <Play size={15} /> : undefined
-                  }
-                  loading={workbench.action.isPending}
-                  disabled={busy || status === "destroyed"}
-                  onClick={() =>
-                    workbench.action.mutate({ action: activeAction })
-                  }
+                  leftSection={<GitBranch size={15} />}
+                  onClick={() => {
+                    workbench.apply.reset();
+                    workbench.preview.mutate();
+                  }}
+                  loading={workbench.preview.isPending}
+                  disabled={blockEdit}
                 >
-                  {activeAction === "start"
-                    ? "运行"
-                    : activeAction === "resume"
-                      ? "继续运行"
-                      : "停止"}
+                  预览变更
                 </Button>
-              )}
-              {(canRead || canCompose || canOperate || canManage) && (
-                <Menu position="bottom-end">
+                <Menu>
                   <Menu.Target>
-                    <ActionIcon variant="default" aria-label="环境操作">
+                    <ActionIcon variant="default" aria-label="草稿操作">
                       <MoreHorizontal size={18} />
                     </ActionIcon>
                   </Menu.Target>
                   <Menu.Dropdown>
-                    {canRead && (
-                      <Menu.Item onClick={() => setRecoveryOpened(true)}>
-                        恢复点
-                      </Menu.Item>
-                    )}
-                    {canCompose && (
-                      <Menu.Item
-                        color="red"
-                        disabled={busy || status === "destroyed"}
-                        onClick={() => setResetting(true)}
+                    <Menu.Item
+                      leftSection={<Save size={15} />}
+                      onClick={() => setSavingBlueprint(true)}
+                    >
+                      保存为环境模板
+                    </Menu.Item>
+                    <Menu.Item onClick={() => workbench.saveDraft.mutate()}>
+                      返回现场
+                    </Menu.Item>
+                    <Menu.Item
+                      color="red"
+                      leftSection={<Trash2 size={15} />}
+                      onClick={() => workbench.discard.mutate()}
+                    >
+                      放弃草稿
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              </>
+            ) : (
+              <>
+                {canCompose && (
+                  <Button
+                    variant="default"
+                    className={styles.adjust}
+                    leftSection={<Pencil size={15} />}
+                    onClick={beginEdit}
+                    disabled={blockEdit}
+                  >
+                    {environment.draft ? "继续调整" : "调整环境"}
+                  </Button>
+                )}
+                {canOperate && reviewStop ? (
+                  <Button
+                    variant="default"
+                    onClick={() => setTasksOpened(true)}
+                  >
+                    查看剩余 {stop!.pending.length} 台
+                  </Button>
+                ) : (
+                  canOperate && (
+                    <Button
+                      variant={activeAction === "stop" ? "outline" : "filled"}
+                      color={activeAction === "stop" ? "red" : undefined}
+                      leftSection={
+                        activeAction === "start" ? (
+                          <Play size={15} />
+                        ) : undefined
+                      }
+                      loading={workbench.action.isPending}
+                      disabled={
+                        busy ||
+                        status === "destroyed" ||
+                        status === "unknown" ||
+                        uncertainStop ||
+                        address.applying
+                      }
+                      onClick={() =>
+                        workbench.action.mutate({ action: activeAction })
+                      }
+                    >
+                      {activeAction === "start"
+                        ? "运行"
+                        : activeAction === "resume"
+                          ? "继续运行"
+                          : "停止"}
+                    </Button>
+                  )
+                )}
+                {(canRead || canCompose || canOperate || canManage) && (
+                  <Menu position="bottom-end">
+                    <Menu.Target>
+                      <ActionIcon
+                        variant="default"
+                        data-environment-menu
+                        aria-label="环境操作"
                       >
-                        全面重建环境
-                      </Menu.Item>
-                    )}
-                    {canCompose && (
-                      <Menu.Item
-                        leftSection={<Save size={15} />}
-                        onClick={() => setSavingBlueprint(true)}
-                      >
-                        保存为环境模板
-                      </Menu.Item>
-                    )}
-                    {canOperate && (
-                      <>
-                        <Menu.Divider />
-                        {status === "suspended" && (
-                          <Menu.Item
-                            color="red"
-                            onClick={() =>
-                              workbench.action.mutate({ action: "stop" })
-                            }
-                          >
-                            停止环境
-                          </Menu.Item>
-                        )}
-                        <Menu.Item
-                          disabled={busy || status !== "running"}
-                          onClick={() =>
-                            workbench.action.mutate({ action: "suspend" })
-                          }
-                        >
-                          暂停环境
+                        <MoreHorizontal size={18} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {canRead && (
+                        <Menu.Item onClick={() => setRecoveryOpened(true)}>
+                          恢复点
                         </Menu.Item>
-                        <Menu.Item
-                          disabled={busy || status !== "running"}
-                          onClick={() =>
-                            workbench.action.mutate({ action: "reboot" })
-                          }
-                        >
-                          重启环境
-                        </Menu.Item>
-                      </>
-                    )}
-                    {canManage && (
-                      <>
-                        <Menu.Divider />
+                      )}
+                      {canCompose && (
                         <Menu.Item
                           color="red"
                           disabled={busy || status === "destroyed"}
-                          leftSection={<Trash2 size={15} />}
-                          onClick={() => setDestroying(true)}
+                          onClick={() => setResetting(true)}
                         >
-                          销毁环境
+                          全面重建环境
                         </Menu.Item>
-                      </>
+                      )}
+                      {canCompose && (
+                        <Menu.Item
+                          leftSection={<Save size={15} />}
+                          onClick={() => setSavingBlueprint(true)}
+                        >
+                          保存为环境模板
+                        </Menu.Item>
+                      )}
+                      {canOperate && (
+                        <>
+                          <Menu.Divider />
+                          {status === "suspended" && (
+                            <Menu.Item
+                              color="red"
+                              onClick={() =>
+                                workbench.action.mutate({ action: "stop" })
+                              }
+                            >
+                              停止环境
+                            </Menu.Item>
+                          )}
+                          <Menu.Item
+                            disabled={busy || status !== "running"}
+                            onClick={() =>
+                              workbench.action.mutate({ action: "suspend" })
+                            }
+                          >
+                            暂停环境
+                          </Menu.Item>
+                          <Menu.Item
+                            disabled={busy || status !== "running"}
+                            onClick={() =>
+                              workbench.action.mutate({ action: "reboot" })
+                            }
+                          >
+                            重启环境
+                          </Menu.Item>
+                        </>
+                      )}
+                      {canManage && (
+                        <>
+                          <Menu.Divider />
+                          <Menu.Item
+                            color="red"
+                            disabled={busy || status === "destroyed"}
+                            leftSection={<Trash2 size={15} />}
+                            onClick={() => setDestroying(true)}
+                          >
+                            销毁环境
+                          </Menu.Item>
+                        </>
+                      )}
+                    </Menu.Dropdown>
+                  </Menu>
+                )}
+              </>
+            )}
+          </div>
+        </header>
+        {!observedAsset && (
+          <div className={styles.toolbar}>
+            <div className={styles.viewControls}>
+              <SegmentedControl
+                className={styles.views}
+                classNames={{ innerLabel: styles.viewLabel }}
+                transitionDuration={150}
+                aria-label="工作区视图"
+                value={view}
+                onChange={(value) => switchView(value as WorkbenchView)}
+                data={[
+                  { value: "topology", label: "拓扑" },
+                  { value: "assets", label: "资产" },
+                  { value: "traffic", label: "流量" },
+                  { value: "performance", label: "性能" },
+                ].filter(
+                  (item) =>
+                    ["topology", "assets"].includes(item.value) ||
+                    (!workbench.editing && allows(environment, "observe")),
+                )}
+              />
+              {hasObjects && !fileAsset && !featured && view === "topology" && (
+                <ObjectLocator
+                  spec={spec}
+                  templates={templates}
+                  onSelect={(id) => {
+                    selectObject(id);
+                    setFocusRequest({ id });
+                  }}
+                />
+              )}
+            </div>
+            <div className={styles.addControls}>
+              {workbench.editing && (
+                <Menu position="bottom-end">
+                  <Menu.Target>
+                    <Button
+                      variant="default"
+                      size="xs"
+                      leftSection={<Plus size={14} />}
+                      rightSection={<ChevronDown size={13} />}
+                    >
+                      添加
+                    </Button>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item
+                      leftSection={<Box size={16} />}
+                      onClick={() => adding("asset")}
+                    >
+                      资产
+                    </Menu.Item>
+                    <Menu.Item
+                      leftSection={<Network size={16} />}
+                      onClick={() => adding("network")}
+                    >
+                      交换机
+                    </Menu.Item>
+                    <Menu.Item
+                      leftSection={<Router size={16} />}
+                      onClick={() => adding("router")}
+                    >
+                      路由器
+                    </Menu.Item>
+                    {identity.data?.administrator && (
+                      <Menu.Item
+                        leftSection={<Router size={16} />}
+                        onClick={() => adding("external")}
+                      >
+                        外部设备
+                      </Menu.Item>
                     )}
                   </Menu.Dropdown>
                 </Menu>
               )}
-            </>
-          )}
-        </div>
-      </header>
+
+              {paired && utilities}
+              <button
+                className={styles.taskButton}
+                aria-label="运行任务"
+                title="运行任务"
+                data-state={latestOperation?.state}
+                aria-expanded={tasksOpened}
+                onClick={() => setTasksOpened(true)}
+              >
+                <ListChecks size={16} />
+                <span>运行任务</span>
+                {latestOperation && latestOperation.state !== "succeeded" && (
+                  <Status value={latestOperation.state} />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       {errors.map((error, index) => (
         <ErrorMessage key={index} error={error} />
       ))}
@@ -667,114 +1057,23 @@ function Workbench({ id }: { id: string }) {
           <button onClick={() => setTasksOpened(true)}>查看任务</button>
         </div>
       )}
-      {!observedAsset && (
-        <div className={styles.toolbar}>
-          <div className={styles.viewControls}>
-            <SegmentedControl
-              className={styles.views}
-              aria-label="工作区视图"
-              value={view}
-              onChange={(value) => switchView(value as WorkbenchView)}
-              data={[
-                { value: "topology", label: "拓扑", icon: LayoutGrid },
-                { value: "assets", label: "资产", icon: List },
-                { value: "traffic", label: "流量", icon: Activity },
-                { value: "performance", label: "性能", icon: Gauge },
-              ]
-                .filter(
-                  (item) =>
-                    ["topology", "assets"].includes(item.value) ||
-                    (!workbench.editing && allows(environment, "observe")),
-                )
-                .map(({ value, label, icon: Icon }) => ({
-                  value,
-                  label: (
-                    <span className={styles.viewLabel}>
-                      <Icon size={15} />
-                      <span>{label}</span>
-                    </span>
-                  ),
-                }))}
-            />
-            {!fileAsset && view === "topology" && (
-              <ObjectLocator
-                spec={spec}
-                templates={templates}
-                onSelect={(id) => {
-                  selectObject(id);
-                  setFocusRequest({ id });
-                }}
-              />
-            )}
-          </div>
-          <div className={styles.addControls}>
-            {workbench.editing && (
-              <Menu position="bottom-end">
-                <Menu.Target>
-                  <Button
-                    variant="default"
-                    size="xs"
-                    leftSection={<Plus size={14} />}
-                    rightSection={<ChevronDown size={13} />}
-                  >
-                    添加
-                  </Button>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Item
-                    leftSection={<Box size={16} />}
-                    onClick={() => adding("asset")}
-                  >
-                    资产
-                  </Menu.Item>
-                  <Menu.Item
-                    leftSection={<Network size={16} />}
-                    onClick={() => adding("network")}
-                  >
-                    交换机
-                  </Menu.Item>
-                  <Menu.Item
-                    leftSection={<Router size={16} />}
-                    onClick={() => adding("router")}
-                  >
-                    路由器
-                  </Menu.Item>
-                  {identity.data?.administrator && (
-                    <Menu.Item
-                      leftSection={<Router size={16} />}
-                      onClick={() => adding("external")}
-                    >
-                      外部设备
-                    </Menu.Item>
-                  )}
-                </Menu.Dropdown>
-              </Menu>
-            )}
-            <span className={styles.count}>
-              {spec.assets.length} 资产 · {spec.networks.length} 网段
-              {Boolean(spec.routers?.length) &&
-                ` · ${spec.routers?.length} 路由器`}
-              {externalDevices.length > 0 &&
-                ` · ${externalDevices.length} 外部设备`}
-            </span>
-            <button
-              className={styles.taskButton}
-              aria-label="运行任务"
-              aria-expanded={tasksOpened}
-              onClick={() => setTasksOpened(true)}
-            >
-              <ListChecks size={16} />
-              <span>任务</span>
-              {latestOperation && <Status value={latestOperation.state} />}
-            </button>
-          </div>
-        </div>
-      )}
       <div className={styles.body}>
         <section
           className={styles.canvas}
           data-view={view}
-          aria-label="环境拓扑"
+          aria-label={
+            fileAsset
+              ? "资产文件"
+              : observedAsset
+                ? "资产性能"
+                : performance
+                  ? "性能工作区"
+                  : list
+                    ? "资产管理"
+                    : traffic
+                      ? "流量工作区"
+                      : "环境拓扑"
+          }
         >
           <div
             key={
@@ -798,13 +1097,42 @@ function Workbench({ id }: { id: string }) {
                   }}
                 />
               </Suspense>
-            ) : !spec.assets.length &&
-              !spec.networks.length &&
-              !spec.routers?.length ? (
+            ) : !hasObjects ? (
               <Empty
-                icon={<Network size={36} />}
-                title="从一台交换机开始"
-                action="添加交换机"
+                icon={
+                  <svg
+                    className={styles.blueprint}
+                    width="156"
+                    height="78"
+                    viewBox="0 0 156 78"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <g opacity=".68" strokeDasharray="3 4">
+                      <path d="M18 60V31q0-5 5-5h30m85 34V31q0-5-5-5h-30" />
+                      <rect x="2" y="50" width="32" height="23" rx="4" />
+                      <rect x="122" y="50" width="32" height="23" rx="4" />
+                    </g>
+                    <path
+                      fill="var(--surface)"
+                      d="M51 18 78 5l27 13v11L78 43 51 29Z"
+                    />
+                    <path
+                      fill="var(--accent-soft)"
+                      d="m51 18 27 14 27-14-27-13Z"
+                    />
+                    <path d="M78 33v9m-19-16 4 2m3 2 4 2m20-1 7-4" />
+                    <path d="M78 51v9m0 8v6M68 63h20" opacity=".7" />
+                  </svg>
+                }
+                title="暂无网络设备"
+                action={
+                  workbench.editing || !blockEdit ? "添加交换机" : undefined
+                }
                 onAction={() => adding("network")}
               />
             ) : traffic ? (
@@ -868,14 +1196,13 @@ function Workbench({ id }: { id: string }) {
                       { value: "networks", label: "网段" },
                     ]}
                   />
-                  <TextInput
-                    className={styles.listSearch}
-                    aria-label={listKind === "assets" ? "查找资产" : "查找网段"}
-                    placeholder="名称或地址"
-                    leftSection={<Search size={15} />}
-                    value={query}
-                    onChange={(event) => setQuery(event.currentTarget.value)}
-                  />
+                  <div className={styles.listSearch}>
+                    <CatalogSearch
+                      label={listKind === "assets" ? "查找资产" : "查找网段"}
+                      value={query}
+                      onChange={setQuery}
+                    />
+                  </div>
                   {listKind === "assets" && (
                     <Select
                       className={styles.listStatus}
@@ -899,7 +1226,9 @@ function Workbench({ id }: { id: string }) {
                       spec={spec}
                       query={query}
                       selection={selection}
-                      onSelect={selectObject}
+                      onSelect={inspectRow}
+                      onLocate={locateRow}
+                      onClear={clearFilters}
                     />
                   ) : (
                     <div className={styles.tableScroll}>
@@ -916,92 +1245,141 @@ function Workbench({ id }: { id: string }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {listedAssets
-                            .filter((item) => visibleAssets.has(item.id))
-                            .map((item) => (
-                              <tr
-                                key={item.id}
-                                aria-selected={selection === item.id}
-                                onClick={() => selectObject(item.id)}
-                                onContextMenu={(event) => {
-                                  event.preventDefault();
-                                  selectObject(item.id);
-                                  setContext({
-                                    id: item.id,
-                                    x: event.clientX,
-                                    y: event.clientY,
-                                  });
-                                }}
-                              >
-                                <td>
-                                  <button
-                                    className={styles.assetName}
-                                    onClick={() => selectObject(item.id)}
-                                  >
+                          {listedAssets.map((item) => (
+                            <tr
+                              key={item.id}
+                              aria-selected={selection === item.id}
+                              onClick={(e) =>
+                                inspectRow(
+                                  item.id,
+                                  e.currentTarget.querySelector("button"),
+                                )
+                              }
+                              onContextMenu={(event) => {
+                                event.preventDefault();
+                                selectObject(item.id);
+                                setContext({
+                                  id: item.id,
+                                  x: event.clientX,
+                                  y: event.clientY,
+                                });
+                              }}
+                            >
+                              <td>
+                                <div className={styles.rowTitle}>
+                                  <button className={styles.assetName}>
                                     {templatesById.get(item.templateId)
-                                      ?.kind === "vm" ? (
-                                      <Monitor size={17} />
+                                      ?.kind ? (
+                                      <CatalogMark
+                                        kind={
+                                          templatesById.get(item.templateId)!
+                                            .kind
+                                        }
+                                        size={42}
+                                      />
                                     ) : (
                                       <Box size={17} />
                                     )}
                                     {item.name}
                                   </button>
-                                </td>
-                                <td>
-                                  <Status
-                                    value={assetStates.get(item.id) ?? "draft"}
+                                  <LocateInDiagram
+                                    id={item.id}
+                                    name={item.name}
+                                    onLocate={locateRow}
                                   />
-                                </td>
-                                <td>
-                                  {item.interfaces
-                                    .map(
-                                      (iface) =>
-                                        spec.networks.find(
-                                          (network) =>
-                                            network.id === iface.networkId,
-                                        )?.name,
-                                    )
-                                    .join("、")}
-                                </td>
-                                <td className="mono">
-                                  {item.interfaces
-                                    .map((iface) => iface.address)
-                                    .filter(Boolean)
-                                    .join("、")}
-                                </td>
-                              </tr>
-                            ))}
-                          {listedExternalDevices
-                            .filter(({ device }) =>
-                              visibleAssets.has(device.id),
-                            )
-                            .map(({ device, network }) => (
-                              <tr
-                                key={device.id}
-                                aria-selected={selection === device.id}
-                                onClick={() => selectObject(device.id)}
-                              >
-                                <td>
-                                  <button
-                                    className={styles.assetName}
-                                    onClick={() => selectObject(device.id)}
-                                  >
+                                </div>
+                              </td>
+                              <td>
+                                <Status
+                                  value={assetStates.get(item.id) ?? "draft"}
+                                />
+                              </td>
+                              <td>
+                                {item.interfaces.length
+                                  ? item.interfaces.map((nic) => (
+                                      <span
+                                        key={nic.id}
+                                        className={styles.networkPair}
+                                        title={networkNames.get(nic.networkId)}
+                                      >
+                                        <i
+                                          style={{
+                                            background: colors.get(
+                                              nic.networkId,
+                                            ),
+                                          }}
+                                          aria-hidden="true"
+                                        />
+                                        <span>
+                                          {networkNames.get(nic.networkId) ??
+                                            "—"}
+                                        </span>
+                                      </span>
+                                    ))
+                                  : "—"}
+                              </td>
+                              <td className="mono">
+                                {item.interfaces.length
+                                  ? item.interfaces.map((nic) => (
+                                      <span
+                                        key={nic.id}
+                                        className={styles.networkPair}
+                                        title={nic.address}
+                                      >
+                                        <span>{nic.address || "—"}</span>
+                                      </span>
+                                    ))
+                                  : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                          {listedExternalDevices.map(({ device, network }) => (
+                            <tr
+                              key={device.id}
+                              aria-selected={selection === device.id}
+                              onClick={(e) =>
+                                inspectRow(
+                                  device.id,
+                                  e.currentTarget.querySelector("button"),
+                                )
+                              }
+                            >
+                              <td>
+                                <div className={styles.rowTitle}>
+                                  <button className={styles.assetName}>
                                     <Router size={17} />
                                     {device.name}
                                   </button>
-                                </td>
-                                <td>外部设备</td>
-                                <td>{network.name}</td>
-                                <td className="mono">{device.address}</td>
-                              </tr>
-                            ))}
+                                  <LocateInDiagram
+                                    id={device.id}
+                                    name={device.name}
+                                    onLocate={locateRow}
+                                  />
+                                </div>
+                              </td>
+                              <td>外部设备</td>
+                              <td>{network.name}</td>
+                              <td className="mono">{device.address}</td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                       <ListPagination list={assetPage} />
-                      {!listedAssets.length &&
-                        !listedExternalDevices.length && (
-                          <div className={styles.empty}>没有匹配的资产</div>
-                        )}
+                      {!results.length && (
+                        <Empty
+                          icon={<Box size={30} />}
+                          title={
+                            query || assetFilter !== "all"
+                              ? "没有匹配的资产"
+                              : "暂无资产"
+                          }
+                          clearFilters={
+                            query || assetFilter !== "all"
+                              ? clearFilters
+                              : undefined
+                          }
+                        />
+                      )}
                     </div>
                   )}
                 </div>
@@ -1021,7 +1399,17 @@ function Workbench({ id }: { id: string }) {
               <Loading />
             ) : (
               <TopologyCanvas
+                presentation={presentation}
                 focusRequest={focusRequest}
+                focus={address.focus}
+                colors={colors}
+                locked={address.editing}
+                onPort={(assetId, interfaceId, trigger) => {
+                  if (address.editing || workbench.editing) return;
+                  setSelection(assetId);
+                  setFocusRequest(undefined);
+                  address.choose({ assetId, interfaceId }, trigger, true);
+                }}
                 nodes={graph.nodes}
                 edges={graph.edges}
                 selection={selection}
@@ -1054,6 +1442,7 @@ function Workbench({ id }: { id: string }) {
                     );
                 }}
                 onContext={(objectId, x, y) => {
+                  if (address.editing) return;
                   selectObject(objectId);
                   setContext({ id: objectId, x, y });
                 }}
@@ -1063,11 +1452,14 @@ function Workbench({ id }: { id: string }) {
         </section>
         <AnimatePresence initial={false}>
           {(asset || network || router || externalDevice) &&
+            !featured?.folded &&
             !fileAsset &&
             !observedAsset &&
             !traffic &&
             !performance && (
               <ObjectInspector
+                featured={!!featured}
+                address={address}
                 asset={asset}
                 network={network}
                 router={router}
@@ -1086,24 +1478,37 @@ function Workbench({ id }: { id: string }) {
                 canConnect={allows(environment, "session", asset?.id)}
                 canFile={allows(environment, "file", asset?.id)}
                 onFiles={() => {
+                  feature.leave();
                   setObservationOpened(false);
                   setFilesOpened(true);
                 }}
                 canObserve={allows(environment, "observe", asset?.id)}
                 canAccess={allows(environment, "access", asset?.id)}
                 services={workbench.services.data ?? []}
-                onClose={() => selectObject(undefined)}
+                onClose={featured ? feature.fold : closeInspector}
                 onEdit={editObject}
                 onRemove={remove}
                 onDuplicate={duplicate}
-                onAction={(action) =>
-                  action === "rebuild"
-                    ? setRebuilding(asset)
-                    : workbench.action.mutate({ action, assetId: asset?.id })
-                }
+                onAction={(action) => {
+                  if (action === "rebuild") return setRebuilding(asset);
+                  if (action === "force-stop") {
+                    const target = workbench.state.data?.assets.find(
+                      (item) => item.assetId === asset?.id,
+                    );
+                    if (asset && target?.instanceId)
+                      setForcedStop({
+                        asset,
+                        revision: environment.revision,
+                        instanceId: target.instanceId,
+                      });
+                    return;
+                  }
+                  workbench.action.mutate({ action, assetId: asset?.id });
+                }}
                 onConnect={connect}
                 onLogs={() => setLogging(asset)}
                 onObserve={() => {
+                  feature.leave();
                   setFilesOpened(false);
                   setObservationOpened(true);
                 }}
@@ -1173,7 +1578,27 @@ function Workbench({ id }: { id: string }) {
         pagination={workbench.operations}
         spec={spec}
         retrying={workbench.retry.isPending}
-        onRetry={(operationId) => workbench.retry.mutate(operationId)}
+        scopedStop={Boolean(workbench.state.data?.stopProgress)}
+        stop={
+          stop
+            ? {
+                evidence: stop,
+                refreshing: workbench.state.isFetching,
+                readError: workbench.state.error,
+                retryError:
+                  workbench.retry.variables?.operationId === stop.operationId
+                    ? workbench.retry.error
+                    : null,
+                onRefresh: () => {
+                  workbench.retry.reset();
+                  void workbench.state.refetch();
+                },
+              }
+            : undefined
+        }
+        onRetry={(operationId, expectedAssetIds) =>
+          workbench.retry.mutate({ operationId, expectedAssetIds })
+        }
       />
       {sharing && (
         <SharingDrawer
@@ -1294,11 +1719,18 @@ function Workbench({ id }: { id: string }) {
         <ErrorMessage error={workbench.apply.error} />
         {workbench.preview.data && (
           <>
-            <div className="change-summary">
+            <div className={styles.changeReview}>
+              {stops > 0 && (
+                <strong className={styles.impact}>{stops} 台需停机</strong>
+              )}
               {workbench.preview.data.changes.length ? (
                 workbench.preview.data.changes.map((item) => (
-                  <div key={item.id} className="change-row">
-                    <span className={`change-effect ${item.effect}`}>
+                  <div
+                    key={item.kind + ":" + item.id}
+                    className={styles.change}
+                    data-effect={item.effect}
+                  >
+                    <span>
                       {
                         {
                           add: "新增",
@@ -1310,13 +1742,13 @@ function Workbench({ id }: { id: string }) {
                     </span>
                     <strong>{item.name}</strong>
                     {item.requiresStop && (
-                      <span className="impact-tag">需要停机</span>
+                      <span className={styles.stopRequired}>需要停机</span>
                     )}
                     {item.dataEffect && <p>{item.dataEffect}</p>}
                   </div>
                 ))
               ) : (
-                <div className={styles.empty}>没有执行配置变更</div>
+                <div className={styles.empty}>没有改动</div>
               )}
             </div>
             <div className="dialog-actions">
@@ -1329,13 +1761,55 @@ function Workbench({ id }: { id: string }) {
               <Button
                 onClick={() => workbench.apply.mutate()}
                 loading={workbench.apply.isPending}
-                disabled={!workbench.preview.data.changes.length}
+                disabled={
+                  !workbench.preview.data.changes.length ||
+                  (workbench.apply.error instanceof ApiError &&
+                    workbench.apply.error.status === 409) ||
+                  blockEdit
+                }
               >
                 应用变更
               </Button>
             </div>
           </>
         )}
+      </Modal>
+      <Modal
+        opened={Boolean(forcedStop)}
+        onClose={() => setForcedStop(undefined)}
+        title={`强制停止 ${forcedStop?.asset.name ?? ""}？`}
+        centered
+        size="sm"
+      >
+        <p>
+          {forceValid
+            ? "将直接中断运行，未保存的数据可能丢失。"
+            : "资产状态已变化，请重新核对。"}
+        </p>
+        <div className="dialog-actions">
+          <Button
+            variant="default"
+            data-autofocus
+            onClick={() => setForcedStop(undefined)}
+          >
+            取消
+          </Button>
+          <Button
+            color="red"
+            disabled={!forceValid}
+            loading={workbench.action.isPending}
+            onClick={() => {
+              if (!forcedStop || !forceValid) return;
+              workbench.action.mutate({
+                action: "force-stop",
+                assetId: forcedStop.asset.id,
+              });
+              setForcedStop(undefined);
+            }}
+          >
+            确认强制停止
+          </Button>
+        </div>
       </Modal>
       <Modal
         opened={Boolean(rebuilding)}
@@ -1483,7 +1957,7 @@ function Workbench({ id }: { id: string }) {
             canCompose && (
               <Menu.Item
                 leftSection={<Pencil size={15} />}
-                disabled={busy}
+                disabled={blockEdit}
                 onClick={beginEdit}
               >
                 调整环境

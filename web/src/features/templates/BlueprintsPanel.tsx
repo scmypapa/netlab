@@ -1,19 +1,14 @@
-import {
-  ActionIcon,
-  Button,
-  Drawer,
-  Group,
-  Modal,
-  TextInput,
-} from "@mantine/core";
+import { CatalogMark } from "../../foundation/CatalogMark";
+import { CatalogSearch } from "../../foundation/CatalogSearch";
+import { ActionIcon, Button, Drawer, Group, Modal } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@mantine/hooks";
-import { ChevronRight, Layers3, Network, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Layers3, Network, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type Blueprint } from "../../api/client";
+import { api, type Blueprint, type Schema } from "../../api/client";
 import { Empty, ErrorMessage, Loading } from "../../foundation/Feedback";
-import { dateTime } from "../../foundation/format";
+import { dateTime, memory } from "../../foundation/format";
 import { ListPagination } from "../../foundation/ListPagination";
 import { useCursorPage } from "../../foundation/useCursorPage";
 import { CreateEnvironmentDialog } from "../environments/CreateEnvironmentDialog";
@@ -32,28 +27,17 @@ export function BlueprintsPanel() {
   return (
     <>
       <div className="collection-toolbar">
-        <TextInput
-          aria-label="搜索环境模板"
-          placeholder="搜索模板"
-          leftSection={<Search size={16} />}
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
+        <CatalogSearch label="搜索环境模板" value={query} onChange={setQuery} />
       </div>
       <ErrorMessage error={blueprints.error} />
       {blueprints.isPending ? (
         <Loading />
       ) : items.length ? (
-        <div className="table-surface">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>模板</th>
-                <th>规模</th>
-                <th>最近更新</th>
-                <th />
-              </tr>
-            </thead>
+        <div className={styles.blueprintList}>
+          <table
+            aria-label="环境模板"
+            className={`data-table ${styles.blueprints}`}
+          >
             <tbody>
               {items.map((item) => (
                 <tr key={item.id}>
@@ -62,18 +46,9 @@ export function BlueprintsPanel() {
                       className="object-link object-link-button"
                       onClick={() => setSelected(item)}
                     >
-                      <span className="object-symbol">
-                        <Layers3 size={20} />
-                      </span>
+                      <CatalogMark kind="environment" />
                       <strong>{item.name}</strong>
                     </button>
-                  </td>
-                  <td className="numeric">
-                    {item.assetCount} 资产
-                    <span className="muted"> · {item.networkCount} 网段</span>
-                  </td>
-                  <td className={`${styles.technical} muted`}>
-                    {dateTime(item.updatedAt)}
                   </td>
                   <td className="table-action">
                     <ActionIcon
@@ -95,6 +70,7 @@ export function BlueprintsPanel() {
           <Empty
             icon={<Layers3 size={30} />}
             title={query ? "没有匹配的模板" : "暂无环境模板"}
+            clearFilters={query ? () => setQuery("") : undefined}
             action={query ? undefined : "打开环境"}
             onAction={() => navigate("/environments")}
           />
@@ -156,59 +132,27 @@ function BlueprintDetails({
           ) : (
             version.data && (
               <>
-                <div className="blueprint-scale">
-                  <Layers3 size={18} />
-                  <span>{version.data.assetCount} 个资产</span>
-                  <span>{version.data.networkCount} 个网段</span>
-                  {Boolean(version.data.spec.routers?.length) && (
-                    <span>{version.data.spec.routers?.length} 个路由器</span>
-                  )}
-                </div>
-                <div className={styles.blueprintGrid}>
-                  <section>
-                    <h3>网段</h3>
-                    {version.data.spec.networks.map((network) => (
-                      <div key={network.id} className={styles.blueprintRow}>
-                        <strong>
-                          <Network size={14} /> {network.name}
-                        </strong>
-                        <span className="mono">{network.cidr}</span>
-                      </div>
-                    ))}
-                  </section>
-                  {Boolean(version.data.spec.routers?.length) && (
-                    <section>
-                      <h3>路由器</h3>
-                      {version.data.spec.routers?.map((router) => (
-                        <div key={router.id} className={styles.blueprintRow}>
-                          <strong>{router.name}</strong>
-                          <span>
-                            {router.interfaces
-                              .map(
-                                (iface) =>
-                                  version.data!.spec.networks.find(
-                                    (network) => network.id === iface.networkId,
-                                  )?.name,
-                              )
-                              .join(" · ")}
-                          </span>
-                        </div>
-                      ))}
-                    </section>
-                  )}
-                  <section>
-                    <h3>资产</h3>
-                    {version.data.spec.assets.map((asset) => (
-                      <div key={asset.id} className={styles.blueprintRow}>
-                        <strong>{asset.name}</strong>
-                        <span>
-                          {asset.resources.cpu} 核 ·{" "}
-                          {asset.resources.memoryMiB / 1024} GiB
-                        </span>
-                      </div>
-                    ))}
-                  </section>
-                </div>
+                <details className={styles.versionInfo}>
+                  <summary>
+                    {blueprint.latestVersion
+                      ? "版本 " + blueprint.latestVersion
+                      : "版本信息"}
+                  </summary>
+                  <div className="blueprint-scale">
+                    <Layers3 size={18} />
+                    <span>{version.data.assetCount} 个资产</span>
+                    <span>{version.data.networkCount} 个网段</span>
+                    {Boolean(version.data.spec.routers?.length) && (
+                      <span>{version.data.spec.routers?.length} 个路由器</span>
+                    )}
+                    {blueprint.updatedAt && (
+                      <time dateTime={blueprint.updatedAt}>
+                        更新于 {dateTime(blueprint.updatedAt)}
+                      </time>
+                    )}
+                  </div>
+                </details>
+                <Membership key={versionId} spec={version.data.spec} />
                 {(canCreate || blueprint.permissions?.includes("compose")) && (
                   <div className="drawer-footer">
                     <Group justify="space-between">
@@ -263,5 +207,89 @@ function BlueprintDetails({
         />
       )}
     </>
+  );
+}
+
+// Preview membership from the immutable version only. This local selection
+// never filters the spec passed to creation or opens the workbench renderer.
+function Membership({ spec }: { spec: Schema<"EnvironmentSpec"> }) {
+  const [network, setNetwork] = useState<string>();
+  const selected = spec.networks.find((n) => n.id === network);
+  const members = new Map(spec.networks.map((n) => [n.id, new Set<string>()]));
+  for (const asset of spec.assets)
+    for (const card of asset.interfaces ?? [])
+      members.get(card.networkId)?.add(asset.id);
+  const assets = selected
+    ? spec.assets.filter((a) => members.get(selected.id)?.has(a.id))
+    : spec.assets;
+  const routers = spec.routers?.filter(
+    (r) => !selected || r.interfaces.some((i) => i.networkId === selected.id),
+  );
+  const names = new Map(spec.networks.map((n) => [n.id, n.name]));
+  return (
+    <div className={styles.blueprintGrid}>
+      <section>
+        <h3>网段</h3>
+        {spec.networks.map((n) => (
+          <button
+            key={n.id}
+            type="button"
+            className={styles.membership}
+            aria-pressed={selected?.id === n.id}
+            onClick={() => setNetwork(selected?.id === n.id ? undefined : n.id)}
+          >
+            <Network size={17} />
+            <span>
+              <strong>{n.name}</strong>
+              <span className="mono">{n.cidr}</span>
+            </span>
+            <span>{members.get(n.id)?.size} 资产</span>
+          </button>
+        ))}
+        {!spec.networks.length && (
+          <p className={styles.emptyStorage}>未配置网段</p>
+        )}
+      </section>
+      <section className={styles.members} aria-label="模板成员">
+        <div className={styles.memberTitle}>
+          <h3 aria-live="polite">
+            {selected ? selected.name + " · " : ""}资产
+          </h3>
+          {selected && (
+            <button type="button" onClick={() => setNetwork(undefined)}>
+              查看全部
+            </button>
+          )}
+        </div>
+        {assets.map((asset) => (
+          <div key={asset.id} className={styles.blueprintRow}>
+            <strong>{asset.name}</strong>
+            <span>
+              {asset.resources.cpu} 核 · {memory(asset.resources.memoryMiB)}
+            </span>
+          </div>
+        ))}
+        {!assets.length && (
+          <p className={styles.emptyStorage}>
+            {selected ? "此网段暂未关联资产" : "未配置资产"}
+          </p>
+        )}
+        {!!routers?.length && (
+          <>
+            <h3>路由器</h3>
+            {routers?.map((router) => (
+              <div key={router.id} className={styles.blueprintRow}>
+                <strong>{router.name}</strong>
+                <span>
+                  {router.interfaces
+                    .map((i) => names.get(i.networkId) ?? i.networkId)
+                    .join(" · ")}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+    </div>
   );
 }

@@ -1,15 +1,7 @@
 import { Button, Combobox, ScrollArea, useCombobox } from "@mantine/core";
 import { useHotkeys, useReducedMotion } from "@mantine/hooks";
-import {
-  Box,
-  ChevronDown,
-  LocateFixed,
-  Monitor,
-  Network,
-  Router,
-  Search,
-} from "lucide-react";
-import { useState } from "react";
+import { Box, Monitor, Network, Router, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { EnvironmentSpec, Template } from "../../api/client";
 import styles from "./ObjectLocator.module.css";
 
@@ -32,61 +24,65 @@ export function ObjectLocator({ spec, templates, onSelect }: Props) {
     onDropdownClose: () => combobox.resetSelectedOption(),
   });
   useHotkeys([["mod+k", () => combobox.toggleDropdown()]]);
-  const networks = new Map(
-    spec.networks.map((network) => [network.id, network]),
-  );
-  const templateKinds = new Map(
-    templates.map((template) => [template.id, template.kind]),
-  );
-  const objects = [
-    ...spec.assets.map((asset) => ({
-      id: asset.id,
-      name: asset.name,
-      icon: templateKinds.get(asset.templateId) === "vm" ? Monitor : Box,
-      addresses: asset.interfaces
-        .map((iface) => iface.address)
-        .filter(Boolean)
-        .join(" · "),
-      networkIds: asset.interfaces.map((iface) => iface.networkId),
-    })),
-    ...(spec.routers ?? []).map((router) => ({
-      id: router.id,
-      name: router.name,
-      icon: Router,
-      addresses:
-        router.interfaces
+  const results = useMemo(() => {
+    if (!combobox.dropdownOpened) return [];
+    const networks = new Map(
+      spec.networks.map((network) => [network.id, network]),
+    );
+    const templateKinds = new Map(
+      templates.map((template) => [template.id, template.kind]),
+    );
+    const objects = [
+      ...spec.assets.map((asset) => ({
+        id: asset.id,
+        name: asset.name,
+        icon: templateKinds.get(asset.templateId) === "vm" ? Monitor : Box,
+        addresses: asset.interfaces
           .map((iface) => iface.address)
           .filter(Boolean)
-          .join(" · ") || "路由器",
-      networkIds: router.interfaces.map((iface) => iface.networkId),
-    })),
-    ...spec.networks.flatMap((network) => [
-      {
-        id: network.id,
-        name: network.name,
-        icon: Network,
-        addresses: network.cidr,
-        networkIds: [network.id],
-      },
-      ...(network.devices ?? []).map((device) => ({
-        id: device.id,
-        name: device.name,
-        icon: Router,
-        addresses: device.address || "外部设备",
-        networkIds: [network.id],
+          .join(" · "),
+        networkIds: asset.interfaces.map((iface) => iface.networkId),
       })),
-    ]),
-  ];
+      ...(spec.routers ?? []).map((router) => ({
+        id: router.id,
+        name: router.name,
+        icon: Router,
+        addresses:
+          router.interfaces
+            .map((iface) => iface.address)
+            .filter(Boolean)
+            .join(" · ") || "路由器",
+        networkIds: router.interfaces.map((iface) => iface.networkId),
+      })),
+      ...spec.networks.flatMap((network) => [
+        {
+          id: network.id,
+          name: network.name,
+          icon: Network,
+          addresses: network.cidr,
+          networkIds: [network.id],
+        },
+        ...(network.devices ?? []).map((device) => ({
+          id: device.id,
+          name: device.name,
+          icon: Router,
+          addresses: device.address || "外部设备",
+          networkIds: [network.id],
+        })),
+      ]),
+    ];
+
+    return objects.map((object) => ({
+      ...object,
+      network: object.networkIds
+        .filter((id) => id !== object.id)
+        .map((id) => networks.get(id)?.name)
+        .filter(Boolean)
+        .join(" · "),
+      keywords: object.networkIds.map((id) => networks.get(id)?.cidr).join(" "),
+    }));
+  }, [spec, templates, combobox.dropdownOpened]);
   const search = query.trim().toLocaleLowerCase();
-  const results = objects.map((object) => ({
-    ...object,
-    network: object.networkIds
-      .filter((id) => id !== object.id)
-      .map((id) => networks.get(id)?.name)
-      .filter(Boolean)
-      .join(" · "),
-    keywords: object.networkIds.map((id) => networks.get(id)?.cidr).join(" "),
-  }));
   const matches = search
     ? results.filter((item) =>
         `${item.name} ${item.addresses} ${item.network} ${item.keywords}`
@@ -125,11 +121,13 @@ export function ObjectLocator({ spec, templates, onSelect }: Props) {
         <Button
           variant="default"
           size="xs"
-          leftSection={<LocateFixed size={15} />}
-          rightSection={<ChevronDown size={13} />}
+          className={styles.trigger}
+          aria-label="定位对象"
+          leftSection={<Search size={15} />}
+          rightSection={<kbd>Ctrl K</kbd>}
           onClick={() => combobox.toggleDropdown()}
         >
-          定位对象
+          查找对象或 IP
         </Button>
       </Combobox.Target>
       <Combobox.Dropdown className={styles.dropdown}>

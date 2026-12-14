@@ -1,7 +1,9 @@
-import { Button, Drawer, TextInput } from "@mantine/core";
+import { CatalogMark } from "../../foundation/CatalogMark";
+import { CatalogSearch } from "../../foundation/CatalogSearch";
+import { Button, Drawer } from "@mantine/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@mantine/hooks";
-import { Box, Boxes, Monitor, Plus, Search } from "lucide-react";
+import { Boxes, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -11,7 +13,7 @@ import { Status } from "../../foundation/Status";
 import { ListPagination } from "../../foundation/ListPagination";
 import { useCursorPage } from "../../foundation/useCursorPage";
 import { BlueprintsPanel } from "./BlueprintsPanel";
-import { TemplateDetails } from "./TemplateDetails";
+import { TemplateDetails, type TemplateSample } from "./TemplateDetails";
 import { TemplateImportForm } from "./TemplateImport";
 import styles from "./Templates.module.css";
 
@@ -45,6 +47,31 @@ export function TemplatesPage() {
   );
 }
 
+function moveInLibrary(e: React.KeyboardEvent<HTMLDivElement>) {
+  if (
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    e.shiftKey ||
+    e.nativeEvent.isComposing
+  )
+    return;
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const rows = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+  );
+  const i = rows.indexOf(e.target as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next =
+    e.key === "Home"
+      ? 0
+      : e.key === "End"
+        ? rows.length - 1
+        : i + (e.key === "ArrowUp" ? -1 : 1);
+  rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
+}
+
 function AssetTemplatesPanel() {
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
@@ -66,6 +93,9 @@ function AssetTemplatesPanel() {
   );
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<string>();
+  // A local resource snapshot (not a second selection or a hidden fetch).
+  // Keep it stable across filtering and pagination, even if the list refreshes.
+  const [baseline, setBaseline] = useState<TemplateSample>();
   const identity = useQuery({ queryKey: ["identity"], queryFn: api.identity });
   const client = useQueryClient();
   const items = templates.data ?? [];
@@ -74,13 +104,7 @@ function AssetTemplatesPanel() {
     <>
       <section className={styles.catalog} aria-label="资产模板库">
         <div className={styles.catalogTools}>
-          <TextInput
-            aria-label="搜索模板"
-            placeholder="搜索模板"
-            leftSection={<Search size={15} />}
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
+          <CatalogSearch label="搜索模板" value={query} onChange={setQuery} />
           <div className="filter-pills" role="group" aria-label="模板类型">
             {[
               ["all", "全部模板"],
@@ -112,22 +136,19 @@ function AssetTemplatesPanel() {
         ) : items.length || query || kind !== "all" ? (
           <div className={styles.library}>
             <aside className={styles.directory} aria-label="资产模板目录">
-              <div className={styles.items}>
+              <div className={styles.items} onKeyDown={moveInLibrary}>
                 {items.map((template) => (
                   <button
                     key={template.id}
                     className={styles.item}
                     aria-label={template.name}
+                    title={`${template.name} · ${template.resources.cpu} 核 · ${memory(template.resources.memoryMiB)}`}
                     aria-pressed={template.id === detail?.id}
                     onClick={() => setSelected(template.id)}
                   >
-                    <span className={styles.symbol}>
-                      {template.kind === "vm" ? (
-                        <Monitor size={20} />
-                      ) : (
-                        <Box size={20} />
-                      )}
-                    </span>
+                    <CatalogMark
+                      kind={template.kind === "vm" ? "vm" : "container"}
+                    />
                     <span className={styles.itemText}>
                       <strong>{template.name}</strong>
                       <span>
@@ -135,16 +156,19 @@ function AssetTemplatesPanel() {
                         {template.format?.toUpperCase() ??
                           (template.kind === "container" ? "OCI" : "—")}
                       </span>
-                      <span>
-                        {template.resources.cpu} 核 ·{" "}
-                        {memory(template.resources.memoryMiB)}
-                      </span>
                     </span>
                     <Status value={template.state ?? "importing"} />
                   </button>
                 ))}
                 {!items.length && (
-                  <Empty icon={<Search size={24} />} title="没有匹配的模板" />
+                  <Empty
+                    icon={<Search size={24} />}
+                    title="没有匹配的模板"
+                    clearFilters={() => {
+                      setQuery("");
+                      setKind("all");
+                    }}
+                  />
                 )}
               </div>
               <ListPagination list={templates} />
@@ -153,6 +177,8 @@ function AssetTemplatesPanel() {
               <TemplateDetails
                 key={detail.id}
                 template={detail}
+                baseline={baseline}
+                onBaseline={setBaseline}
                 onClose={() => setSelected(undefined)}
               />
             ) : (

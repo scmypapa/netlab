@@ -12,9 +12,10 @@
 .toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px 20px;
+  min-height: 56px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
@@ -25,10 +26,15 @@
   gap: 8px;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font: 600 16px/24px var(--font-ui);
+  margin: 0;
+}
+.title > svg {
+  color: var(--accent);
+  flex: 0 0 auto;
 }
 .title span {
-  font-weight: 400;
+  font: 400 14px/20px var(--font-ui);
   color: var(--muted);
 }
 .connection {
@@ -41,28 +47,49 @@
   display: none;
 }
 .status {
-  height: 28px;
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font: 500 13px/20px var(--font-ui);
+}
+.status > [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.status > [role="status"] svg {
   flex-shrink: 0;
 }
-.status span {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.status i {
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.connected {
+.status[data-phase="connected"] {
   color: var(--positive);
+}
+.status[data-phase="interrupted"] {
+  color: var(--warning);
+}
+.status[data-phase="pending"] > [role="status"] svg {
+  color: var(--accent);
+  animation: enter 900ms ease-in-out 2;
+}
+@keyframes enter {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status[data-phase="pending"] > [role="status"] svg {
+    animation: none;
+  }
+}
+.status .actions:empty {
+  display: none;
+}
+.status:is([data-phase="pending"], [data-phase="connected"]) .actions {
+  margin-inline-start: auto;
 }
 .surface {
   flex: 1;
@@ -100,4 +127,40 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+.actions {
+  flex-shrink: 0;
+}
+.toolbar > .actions {
+  margin-inline-start: auto;
+}
+.toolbar > .actions button {
+  width: 34px;
+  height: 34px;
+}
+@media (max-width: 480px) {
+  .toolbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .status:is([data-phase="ended"], [data-phase="interrupted"]),
+  .status:has(.actions:not(:empty)) {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .status > [role="status"] {
+    gap: 5px;
+  }
+  .status {
+    font-size: 12px;
+  }
+  .title {
+    gap: 5px;
+    font-size: 15px;
+  }
+  .terminal {
+    padding: 6px;
+  }
 }

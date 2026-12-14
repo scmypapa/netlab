@@ -1,5 +1,5 @@
 import { Alert, Button, Loader } from "@mantine/core";
-import { CircleAlert, Plus } from "lucide-react";
+import { CircleAlert, Plus, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
 export function ErrorMessage({ error }: { error: Error | null | undefined }) {
@@ -26,20 +26,32 @@ export function Empty({
   title,
   action,
   onAction,
+  clearFilters,
 }: {
   icon: ReactNode;
   title: string;
   action?: string;
   onAction?: () => void;
+  clearFilters?: () => void;
 }) {
   return (
     <div className="empty">
       <div className="empty-symbol">{icon}</div>
       <h2>{title}</h2>
-      {action && (
-        <Button leftSection={<Plus size={16} />} onClick={onAction}>
-          {action}
+      {clearFilters ? (
+        <Button
+          variant="default"
+          onClick={clearFilters}
+          leftSection={<RotateCcw size={15} />}
+        >
+          清除筛选
         </Button>
+      ) : (
+        action && (
+          <Button leftSection={<Plus size={16} />} onClick={onAction}>
+            {action}
+          </Button>
+        )
       )}
     </div>
   );

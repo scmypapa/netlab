@@ -90,7 +90,10 @@ func (v *VirtualMachines) Execute(ctx context.Context, env string, phase api.Nod
 			state = "running"
 		}
 		if state != "stopped" {
-			err = d.Shutdown()
+			// An in-flight graceful shutdown only needs observation.
+			if state != "stopping" {
+				err = d.Shutdown()
+			}
 			if err == nil {
 				if releaseSlot != nil {
 					releaseSlot()

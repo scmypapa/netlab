@@ -4,9 +4,9 @@ import type { TopologyNode } from "./topology";
 import { canvasLabelWidth } from "../../foundation/canvasLabel";
 
 export const topologyNodeSize = {
-  asset: { width: 184, height: 64 },
+  asset: { width: 226, height: 72 },
   network: { width: 236, height: 84 },
-  router: { width: 172, height: 64 },
+  router: { width: 212, height: 72 },
 };
 
 export async function layoutTopology(
@@ -31,7 +31,7 @@ export async function layoutTopology(
           id: node.id,
           width: Math.max(
             base.width,
-            content + (node.type === "network" ? 112 : 82),
+            Math.ceil(content * 1.2) + (node.type === "network" ? 116 : 110),
           ),
           height: base.height,
         },
@@ -59,6 +59,10 @@ export async function layoutTopology(
     children.push(id);
     groups.set(network, children);
   }
+  // A single dual-homed boundary is easier to read between the two LANs.
+  // This is a geometry rule, independent of names, addresses and input order.
+  const pair = pairedNetworks(nodes, edges, groups, parents, dimensions);
+  if (pair) return pair;
   const local = new Map<string, XYPosition>();
   const blocks: { id: string; width: number; height: number }[] = [];
   for (const node of nodes) {
@@ -83,7 +87,7 @@ export async function layoutTopology(
             (columns - 1) * 24 +
             36,
         ),
-        height: rows * 64 + (rows - 1) * 24 + 94,
+        height: rows * topologyNodeSize.asset.height + (rows - 1) * 24 + 106,
       };
       children.forEach((id, index) =>
         local.set(id, {
@@ -92,7 +96,9 @@ export async function layoutTopology(
             widths
               .slice(0, index % columns)
               .reduce((sum, width) => sum + width + 24, 0),
-          y: 76 + Math.floor(index / columns) * 88,
+          y:
+            86 +
+            Math.floor(index / columns) * (topologyNodeSize.asset.height + 24),
         }),
       );
     }
@@ -181,7 +187,7 @@ export async function layoutTopology(
       point = local.get(id)!;
     positions.set(id, { x: origin.x + point.x, y: origin.y + point.y });
   }
-  return { positions, dimensions, parents, paths };
+  return { positions, dimensions, parents, paths, bridge: undefined };
 }
 
 export function absolutePositions(nodes: TopologyNode[]) {
@@ -198,4 +204,100 @@ export function absolutePositions(nodes: TopologyNode[]) {
       ];
     }),
   );
+}
+
+function pairedNetworks(
+  nodes: TopologyNode[],
+  edges: Edge[],
+  groups: Map<string, string[]>,
+  parents: Map<string, string>,
+  dimensions: Map<string, { id: string; width: number; height: number }>,
+) {
+  const networks = nodes.filter((n) => n.type === "network");
+  const routers = nodes.filter((n) => n.type === "router");
+  const shared = nodes.filter((n) => n.type === "asset" && !parents.has(n.id));
+  if (networks.length !== 2 || routers.length > 1 || shared.length !== 1)
+    return;
+  const hub = shared[0],
+    router = routers[0],
+    ports = hub.data.interfaces;
+  if (ports?.length !== 2 || new Set(ports.map((n) => n.networkId)).size !== 2)
+    return;
+  const first = ports.find((n) => n.primary)?.networkId ?? ports[0].networkId;
+  networks.sort((a, b) =>
+    a.id === first ? -1 : b.id === first ? 1 : a.id.localeCompare(b.id),
+  );
+  const links = networks.map((network) => ({
+    hub: edges.filter((e) => e.target === hub.id && e.source === network.id),
+    router: edges.filter(
+      (e) => e.source === router?.id && e.target === network.id,
+    ),
+  }));
+  if (
+    links.some(
+      (l) => l.hub.length !== 1 || l.router.length !== (router ? 1 : 0),
+    )
+  )
+    return;
+  const rows = Math.max(
+    2,
+    ...networks.map((n) => groups.get(n.id)?.length ?? 0),
+  );
+  if (rows > 6) return;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const positions = new Map<string, XYPosition>(),
+    paths = new Map<string, XYPosition[]>();
+  const lane = Math.max(
+    330,
+    ...networks.map((n) => dimensions.get(n.id)!.width),
+    ...[...parents.keys()].map((id) => dimensions.get(id)!.width + 34),
+  );
+  const mid = Math.max(
+    250,
+    dimensions.get(hub.id)!.width,
+    router ? dimensions.get(router.id)!.width : 0,
+    ...ports.map((n) => canvasLabelWidth(n.address) + 116),
+  );
+  const gap = 57,
+    top = router ? 141 : 0,
+    height = 112 + rows * 96,
+    cy = top + height / 2,
+    cx = lane + gap + mid / 2;
+  const put = (id: string, x: number, y: number, width: number, h: number) => {
+    dimensions.set(id, { id, width, height: h });
+    positions.set(id, { x, y });
+  };
+  put(hub.id, lane + gap, cy - 112, mid, 224);
+  if (router) put(router.id, lane + gap, 0, mid, 76);
+  networks.forEach((net, i) => {
+    const x = i ? lane + 2 * gap + mid : 0,
+      center = x + lane / 2;
+    put(net.id, x, top, lane, height);
+    const children = (groups.get(net.id) ?? []).slice().sort((a, b) => {
+      const left = byId.get(a)!.data,
+        right = byId.get(b)!.data;
+      return (
+        left.kind.localeCompare(right.kind) ||
+        left.label.localeCompare(right.label) ||
+        a.localeCompare(b)
+      );
+    });
+    const y = top + 90 + Math.min(20, (rows - children.length) * 20);
+    children.forEach((id, index) =>
+      put(id, x + 17, y + index * 96, lane - 34, 80),
+    );
+    const from = i ? x : lane,
+      to = i ? cx + mid / 2 : cx - mid / 2;
+    paths.set(links[i].hub[0].id, [
+      { x: from, y: cy },
+      { x: to, y: cy },
+    ]);
+    if (router)
+      paths.set(links[i].router[0].id, [
+        { x: to, y: 38 },
+        { x: center, y: 38 },
+        { x: center, y: top },
+      ]);
+  });
+  return { positions, dimensions, parents, paths, bridge: hub.id };
 }

@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   Network,
   Pencil,
+  PanelRightClose,
   Play,
   Power,
   RotateCcw,
@@ -33,9 +34,13 @@ import { AnimatedPanel } from "../../foundation/AnimatedPanel";
 import { Status } from "../../foundation/Status";
 import { memory } from "../../foundation/format";
 import styles from "./ObjectInspector.module.css";
-import { networkColors } from "./topology";
+import { portalColor } from "./addresses";
+import { NetworkInterfaces } from "./NetworkInterfaces";
+import type { AddressEditor } from "./useAddressEdit";
 
 type Props = {
+  featured?: boolean;
+  address: AddressEditor;
   asset?: Asset;
   network?: NetworkModel;
   router?: Schema<"LogicalRouter">;
@@ -71,6 +76,8 @@ type Props = {
 };
 
 export function ObjectInspector({
+  featured,
+  address,
   asset,
   network,
   router,
@@ -104,15 +111,20 @@ export function ObjectInspector({
   onServices,
   onSelect,
 }: Props) {
+  const showNetwork = !editing && asset && address.pane === "network";
   const assetState = state?.assets.find((item) => item.assetId === asset?.id);
   const vm = template?.kind === "vm";
   const stopped = assetState?.state === "stopped";
   const assetServices = services.filter((item) => item.assetId === asset?.id);
   return (
     <AnimatedPanel className={styles.inspector} label="对象详情">
-      <div key={asset?.id ?? network?.id ?? router?.id ?? device?.id}>
+      <div
+        data-featured={featured}
+        data-network={Boolean(showNetwork)}
+        key={asset?.id ?? network?.id ?? router?.id ?? device?.id}
+      >
         <header className={styles.header}>
-          <span className={styles.symbol}>
+          <span className={styles.symbol} aria-hidden="true">
             {device || router ? (
               <Router size={22} />
             ) : network ? (
@@ -138,10 +150,13 @@ export function ObjectInspector({
           <ActionIcon
             variant="subtle"
             color="gray"
-            aria-label="关闭对象详情"
+            data-dismiss-object
+            aria-label={featured ? "收起操作栏" : "关闭对象详情"}
+            title={featured ? "收起操作栏" : undefined}
+            disabled={address.applying || (featured && address.editing)}
             onClick={onClose}
           >
-            <X size={17} />
+            {featured ? <PanelRightClose size={17} /> : <X size={17} />}
           </ActionIcon>
         </header>
         {(editing ||
@@ -236,15 +251,30 @@ export function ObjectInspector({
                     <ActionIcon
                       variant="default"
                       aria-label="文件"
+                      title="文件"
                       onClick={onFiles}
                     >
                       <FolderOpen size={17} />
                     </ActionIcon>
                   )}
+                  {showNetwork &&
+                    canObserve &&
+                    template?.kind === "container" && (
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        title="进程日志"
+                        onClick={onLogs}
+                        leftSection={<SquareChartGantt size={15} />}
+                      >
+                        日志
+                      </Button>
+                    )}
                   {canAccess && (
                     <ActionIcon
                       variant="default"
                       aria-label="管理服务入口"
+                      title="管理服务入口"
                       disabled={busy}
                       onClick={onServices}
                     >
@@ -266,6 +296,7 @@ export function ObjectInspector({
                     variant="subtle"
                     color="gray"
                     aria-label="对象操作"
+                    title="对象操作"
                   >
                     <MoreHorizontal size={18} />
                   </ActionIcon>
@@ -413,13 +444,47 @@ export function ObjectInspector({
             {assetState.error}
           </div>
         )}
+        {asset && !editing && (
+          <nav className={styles.tabs} aria-label="资产详情">
+            <button
+              disabled={address.editing}
+              aria-pressed={!showNetwork}
+              onClick={() => {
+                address.clear();
+                address.setPane("overview");
+              }}
+            >
+              概览
+            </button>
+            <button
+              disabled={address.editing}
+              aria-pressed={Boolean(showNetwork)}
+              onClick={() => address.setPane("network")}
+            >
+              网卡
+            </button>
+            {canObserve && assetState && (
+              <button disabled={address.editing} onClick={onObserve}>
+                性能
+              </button>
+            )}
+          </nav>
+        )}
         <div className={styles.body}>
+          {showNetwork && (
+            <NetworkInterfaces
+              asset={asset}
+              spec={spec}
+              editor={address}
+              onSelect={onSelect}
+              services={assetServices}
+              onServices={onServices}
+            />
+          )}
           {router && (
             <>
               <section className={styles.section}>
-                <h3>
-                  网络接口 <span>{router.interfaces.length}</span>
-                </h3>
+                <h3>网络接口</h3>
                 <div className={styles.items}>
                   {router.interfaces.map((iface) => {
                     const attached = spec.networks.find(
@@ -519,7 +584,7 @@ export function ObjectInspector({
               </section>
             </>
           )}
-          {asset && (
+          {asset && !showNetwork && (
             <>
               <dl className={styles.resources}>
                 <div>
@@ -544,9 +609,7 @@ export function ObjectInspector({
                 </div>
               </dl>
               <section className={styles.section}>
-                <h3>
-                  网络接口 <span>{asset.interfaces.length}</span>
-                </h3>
+                <h3>网络接口</h3>
                 <div className={styles.items}>
                   {asset.interfaces.map((item, index) => {
                     const networkIndex = spec.networks.findIndex(
@@ -562,10 +625,10 @@ export function ObjectInspector({
                         <span
                           className={styles.marker}
                           style={{
-                            background:
-                              networkColors[
-                                networkIndex % networkColors.length
-                              ],
+                            background: portalColor(
+                              spec.networks,
+                              item.networkId,
+                            ),
                           }}
                         />
                         <span className={styles.itemText}>
@@ -609,27 +672,49 @@ export function ObjectInspector({
                   </div>
                 </section>
               )}
-              {template && (
+              {(template || assetState?.nodeId) && (
                 <Accordion className={styles.details}>
                   <Accordion.Item value="hardware">
                     <Accordion.Control>模板与硬件</Accordion.Control>
                     <Accordion.Panel>
                       <dl className={styles.properties}>
-                        <div>
-                          <dt>模板</dt>
-                          <dd>{template.name}</dd>
-                        </div>
-                        <div>
-                          <dt>系统</dt>
-                          <dd>{template.os}</dd>
-                        </div>
-                        {vm && (
+                        {assetState?.nodeId && (
                           <div>
-                            <dt>固件</dt>
+                            <dt>所在节点</dt>
                             <dd className={styles.technical}>
-                              {template.hardware?.firmware.toUpperCase()}
+                              {assetState.nodeId}
                             </dd>
                           </div>
+                        )}
+                        {template && (
+                          <>
+                            <div>
+                              <dt>类型</dt>
+                              <dd>
+                                {vm
+                                  ? "虚拟机"
+                                  : template.kind === "container"
+                                    ? "容器"
+                                    : "资产"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>模板</dt>
+                              <dd>{template.name}</dd>
+                            </div>
+                            <div>
+                              <dt>系统</dt>
+                              <dd>{template.os}</dd>
+                            </div>
+                            {vm && (
+                              <div>
+                                <dt>固件</dt>
+                                <dd className={styles.technical}>
+                                  {template.hardware?.firmware.toUpperCase()}
+                                </dd>
+                              </div>
+                            )}
+                          </>
                         )}
                         {asset.interfaces.map(
                           (item, index) =>

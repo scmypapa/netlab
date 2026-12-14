@@ -564,6 +564,7 @@ paths:
       responses:
         '200': {description: Preview, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePreview'}}}}
         '202': {$ref: '#/components/responses/Accepted'}
+        '409': {description: Revision or reviewed impact changed; request a fresh preview}
   /environments/{id}/view:
     parameters: [{$ref: '#/components/parameters/Id'}]
     put:
@@ -737,7 +738,14 @@ paths:
     parameters: [{$ref: '#/components/parameters/Id'}]
     post:
       operationId: retryOperation
-      responses: {'202': {$ref: '#/components/responses/Accepted'}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StopRetryRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {description: The requested set of eligible stop targets has changed. Refresh state and review again.}
   /templates:
     get:
       operationId: listTemplates
@@ -1573,7 +1581,27 @@ components:
         revision: {type: integer}
         assets: {type: array, items: {$ref: '#/components/schemas/AssetState'}}
         operation: {$ref: '#/components/schemas/Operation'}
+        stopProgress: {$ref: '#/components/schemas/StopProgress'}
         updatedAt: {type: string, format: date-time}
+    StopProgress:
+      type: object
+      description: Current evidence for the visible targets of this ordinary stop. Historical operation results are unchanged.
+      required: [operationId, confirmedAssetIds, pendingAssetIds, retryAssetIds]
+      properties:
+        operationId: {type: string}
+        confirmedAssetIds: {type: array, uniqueItems: true, items: {type: string}}
+        pendingAssetIds: {type: array, uniqueItems: true, items: {type: string}}
+        retryAssetIds:
+          type: array
+          description: Pending assets eligible for a user-requested retry. Rechecked before ordinary shutdown, never forced.
+          uniqueItems: true
+          items: {type: string}
+    StopRetryRequest:
+      type: object
+      description: Optional precondition for a failed ordinary stop. A retry never expands beyond this set.
+      required: [expectedAssetIds]
+      properties:
+        expectedAssetIds: {type: array, minItems: 1, uniqueItems: true, items: {type: string, minLength: 1}}
     Operation:
       type: object
       required: [id, kind, state, phase, completed, total, retryable, createdAt, updatedAt]
@@ -2272,6 +2300,7 @@ components:
         spec: {$ref: '#/components/schemas/EnvironmentSpec'}
         apply: {type: boolean}
         clientRequestId: {type: string}
+        expectedImpactId: {type: string, description: Optional precondition from the address-only preview. Does not authorize changes.}
     ChangeItem:
       type: object
       required: [id, name, kind, effect]
@@ -2288,6 +2317,7 @@ components:
       properties:
         revision: {type: integer}
         changes: {type: array, items: {$ref: '#/components/schemas/ChangeItem'}}
+        impactId: {type: string, description: Opaque review token for deployed address-only changes with stable interfaces. Echo it on confirmation.}
     NodeRegistration:
       type: object
       required: [name, endpoint]

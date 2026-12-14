@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Monitor } from "lucide-react";
+import { Button } from "@mantine/core";
+import { ArrowLeft, Monitor } from "lucide-react";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ApiError, api, type Asset, type Schema } from "../../api/client";
 import { Empty, ErrorMessage, Loading } from "../../foundation/Feedback";
 import { allows } from "../access/permissions";
@@ -9,22 +10,41 @@ import { ConnectionDialog } from "./ConnectionDialog";
 import ConsoleWorkspace from "./ConsoleWorkspace";
 import { isConsoleKind } from "./consoles";
 
+function Unavailable({ title }: { title: string }) {
+  return (
+    <div className="empty">
+      <div className="empty-symbol">
+        <Monitor size={30} />
+      </div>
+      <h2>{title}</h2>
+      <Button
+        component={Link}
+        variant="default"
+        to="/environments"
+        leftSection={<ArrowLeft size={16} />}
+      >
+        返回环境列表
+      </Button>
+    </div>
+  );
+}
+
 export default function ConsolePage() {
   const { id = "", assetId = "", kind } = useParams();
   const environment = useQuery({
     queryKey: ["environment", id],
     queryFn: () => api.environment(id),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && isConsoleKind(kind),
   });
   if (!id || !isConsoleKind(kind))
-    return <Empty icon={<Monitor />} title="无效的控制台地址" />;
+    return <Unavailable title="无效的控制台地址" />;
   if (environment.isPending) return <Loading />;
   if (environment.error) return <ErrorMessage error={environment.error} />;
   const asset = (
     environment.data.appliedSpec ?? environment.data.spec
   ).assets.find((item) => item.id === assetId);
   if (!asset || !allows(environment.data, "session", assetId))
-    return <Empty icon={<Monitor />} title="无法访问该资产的控制台" />;
+    return <Unavailable title="无法访问该资产的控制台" />;
   return (
     <AssetConsole
       key={`${id}:${assetId}:${kind}`}

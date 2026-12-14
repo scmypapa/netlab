@@ -296,7 +296,7 @@ test("referenced VM templates, asset selection and operation history read later 
     .getByText("资产", { exact: true })
     .click();
   const asset = page.getByRole("button", { name: "Windows 资产", exact: true });
-  await expect(asset.locator("svg")).toHaveClass(/lucide-monitor/);
+  await expect(asset.locator("svg use")).toHaveAttribute("href", "#nl-vm");
   expect(requests.some((url) => url.searchParams.get("ids") === "old-vm")).toBe(
     true,
   );

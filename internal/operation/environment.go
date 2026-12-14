@@ -128,6 +128,11 @@ func (w Worker) environment(ctx context.Context, op *queries.Operation, p *Paylo
 			}
 			next = "complete"
 		case "control":
+			if op.Kind == "stop" {
+				err = w.stopControl(ctx, op, p)
+				next = "settle"
+				break
+			}
 			phase := api.NodePlanPhase(op.Kind)
 			if op.Kind == "reboot" {
 				phase = api.NodePlanPhaseStop
@@ -135,7 +140,7 @@ func (w Worker) environment(ctx context.Context, op *queries.Operation, p *Paylo
 			var results []api.ExecutionResult
 			results, err = w.batch(ctx, op, p, phase, p.Targets)
 			if err == nil {
-				expected := map[string]string{"stop": "stopped", "force-stop": "stopped", "suspend": "suspended", "resume": "running", "reboot": "stopped"}[op.Kind]
+				expected := map[string]string{"force-stop": "stopped", "suspend": "suspended", "resume": "running", "reboot": "stopped"}[op.Kind]
 				for _, r := range results {
 					if !matches(r.State, expected) {
 						err = errors.Join(err, fmt.Errorf("资产 %s 未完成 %s，实际状态 %s", r.AssetId, op.Kind, r.State))
@@ -330,7 +335,7 @@ func (w Worker) commit(ctx context.Context, op *queries.Operation, p *Payload) e
 			err = q.RefreshEnvironmentNetwork(ctx, queries.RefreshEnvironmentNetworkParams{ID: row.ID, AppliedSpec: raw})
 		}
 	} else {
-		err = q.CommitEnvironment(ctx, queries.CommitEnvironmentParams{ID: row.ID, AppliedSpec: raw, Status: state})
+		err = q.CommitEnvironment(ctx, queries.CommitEnvironmentParams{ID: row.ID, AppliedSpec: raw, Status: state, ProtectDraft: p.ImpactID != nil})
 	}
 	if err != nil {
 		return err
@@ -653,7 +658,7 @@ func (w Worker) rollback(ctx context.Context, op *queries.Operation, p *Payload)
 			return fmt.Errorf("%w: %v", errPersistence, stateErr)
 		}
 		message := initial.Error()
-		if err = q.CommitEnvironment(ctx, queries.CommitEnvironmentParams{ID: *op.EnvironmentID, AppliedSpec: raw, Status: state, Error: &message}); err != nil {
+		if err = q.CommitEnvironment(ctx, queries.CommitEnvironmentParams{ID: *op.EnvironmentID, AppliedSpec: raw, Status: state, Error: &message, ProtectDraft: p.ImpactID != nil}); err != nil {
 			return fmt.Errorf("%w: %v", errPersistence, err)
 		}
 		p.Committed = true
@@ -687,22 +692,12 @@ func (w Worker) rollback(ctx context.Context, op *queries.Operation, p *Payload)
 }
 
 func runtimeState(ctx context.Context, q *queries.Queries, id string) (string, error) {
-	assets, err := q.ListRuntimeAssets(ctx, id)
+	rows, err := q.ListRuntimeAssetStates(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	states := map[string]bool{}
-	for _, a := range assets {
-		if !a.Current {
-			continue
-		}
-		state := a.State
-		if matches(state, "stopped") {
-			state = "stopped"
-		}
-		states[state] = true
-	}
-	if len(states) == 0 {
+	current := environment.CurrentInstances(rows)
+	if len(current) == 0 {
 		row, readErr := q.GetEnvironment(ctx, id)
 		if readErr != nil {
 			return "", readErr
@@ -710,20 +705,15 @@ func runtimeState(ctx context.Context, q *queries.Queries, id string) (string, e
 		if row.AppliedSpec == nil {
 			return "draft", nil
 		}
-		return "stopped", nil
 	}
-	if states["unknown"] || states["absent"] || states["reserved"] {
-		return "unknown", nil
-	}
-	for _, state := range []string{"running", "suspended", "stopped"} {
-		if states[state] {
-			return state, nil
-		}
-	}
-	return "unknown", nil
+	return environment.RuntimeStatus(current, nil), nil
 }
 
 func (w Worker) status(ctx context.Context, op *queries.Operation, p *Payload, failure error) error {
+	if op.Kind == "stop" {
+		// finishStop projects this under the same lease as task completion.
+		return nil
+	}
 	state, err := runtimeState(ctx, w.Queries, *op.EnvironmentID)
 	if err != nil {
 		return err

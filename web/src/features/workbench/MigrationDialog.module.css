@@ -67,3 +67,46 @@
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+
+.route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.route > svg {
+  color: var(--accent);
+}
+.route > strong {
+  font-weight: 600;
+}
+.route > span,
+.route strong span {
+  color: var(--muted);
+}
+.route strong span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+.route[data-live="false"] > svg:last-child {
+  color: var(--warning);
+}
+.target:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route > svg:first-of-type {
+    animation: route 160ms ease-out;
+  }
+}
+@keyframes route {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}

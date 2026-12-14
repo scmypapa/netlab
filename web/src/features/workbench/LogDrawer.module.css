@@ -22,16 +22,66 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 12px/1.7 var(--font-mono);
+  font: 13px/1.7 var(--font-mono);
   tab-size: 4;
 }
 .stderr {
-  color: var(--negative);
+  color: #ffad9f;
 }
 .status {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
+  margin-inline-start: auto;
 }
+.status[data-connected="true"] {
+  color: var(--positive);
+}
+.reading {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.output {
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.output:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.jump {
+  position: absolute;
+  inset-inline-end: 20px;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: 500 13px/20px var(--font-ui);
+  box-shadow: 0 3px 10px #09112029;
+  cursor: pointer;
+}
+.jump:hover {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jump {
+    animation: appear 0.14s ease-out;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @media (max-width: 540px) {
   .toolbar {
     gap: 8px;

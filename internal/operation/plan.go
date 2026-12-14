@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -101,6 +100,9 @@ func (w Worker) plan(ctx context.Context, op *queries.Operation, p *Payload) err
 		}
 	}
 	serviceOnly := op.Kind == "change" && p.BeforeSpec != nil && environment.ServiceOnly(*p.BeforeSpec, p.Spec)
+	if serviceOnly && p.ImpactID != nil {
+		return environment.ErrConflict
+	}
 	actual := []queries.RuntimeAsset{}
 	if !serviceOnly {
 		actual, err = w.Queries.ListRuntimeAssets(ctx, row.ID)
@@ -157,6 +159,9 @@ func (w Worker) plan(ctx context.Context, op *queries.Operation, p *Payload) err
 				p.Unchanged = append(p.Unchanged, t)
 			}
 		}
+		if op.Kind == "stop" {
+			p.Stop = beginStop(actual)
+		}
 		return w.phase(ctx, op, p, "control")
 	}
 	if op.Kind == "destroy" {
@@ -200,6 +205,17 @@ func (w Worker) plan(ctx context.Context, op *queries.Operation, p *Payload) err
 			templates, err = environment.Templates(ctx, w.Queries, p.Spec.Assets)
 			if err != nil {
 				return err
+			}
+		}
+		if op.Kind == "change" && p.ImpactID != nil {
+			// Re-read live templates during planning, not just at HTTP enqueue.
+			// The resulting targets then carry the exact template definitions.
+			preview, err := environment.AddressPreview(row, p.Spec, templates, actual)
+			if err != nil {
+				return err
+			}
+			if preview.ImpactId == nil || *preview.ImpactId != *p.ImpactID {
+				return environment.ErrConflict
 			}
 		}
 		for index := range p.Spec.Assets {
@@ -261,7 +277,8 @@ func (w Worker) plan(ctx context.Context, op *queries.Operation, p *Payload) err
 				}
 				continue
 			}
-			replace := exists && (environment.RequiresReplacement(t, old.Execution.Asset, a, !reflect.DeepEqual(old.Execution.Interfaces, execution.Interfaces)) || old.Execution.Template.Version != t.Version || op.Kind == "rebuild" && (op.AssetID == nil || *op.AssetID == a.Id))
+			effect, _ := environment.RuntimeEffect(t, old.Execution, a, execution.Interfaces)
+			replace := exists && (effect == api.Replace || op.Kind == "rebuild" && (op.AssetID == nil || *op.AssetID == a.Id))
 			if !exists || replace {
 				if p.ResetVolumes && (op.AssetID == nil || *op.AssetID == a.Id) {
 					execution.DataSetId = op.ID
@@ -275,7 +292,7 @@ func (w Worker) plan(ctx context.Context, op *queries.Operation, p *Payload) err
 				continue
 			}
 			execution.InstanceId = old.Execution.InstanceId
-			if !reflect.DeepEqual(old.Execution.Asset, a) || !reflect.DeepEqual(old.Execution.Interfaces, execution.Interfaces) {
+			if effect == api.Update {
 				p.Updates = append(p.Updates, Target{NodeID: old.NodeID, Execution: execution, State: state})
 			} else {
 				old.State = state

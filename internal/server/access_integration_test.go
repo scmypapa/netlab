@@ -23,22 +23,22 @@ import (
 	"netlab.local/core/db"
 )
 
-func TestAccessAPIWithPostgreSQL(t *testing.T) {
+func apiTestPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("NETLAB_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("NETLAB_DATABASE_URL is not set")
 	}
-	ctx := context.Background()
 	base, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer base.Close()
+	t.Cleanup(base.Close)
 	schema := pgx.Identifier{"access_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")}.Sanitize()
 	if _, err = base.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	defer base.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+	t.Cleanup(func() { _, _ = base.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") })
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -48,10 +48,17 @@ func TestAccessAPIWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	if err = db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	return pool
+}
+
+func TestAccessAPIWithPostgreSQL(t *testing.T) {
+	ctx := context.Background()
+	pool := apiTestPool(t, ctx)
+	var err error
 	s := New(pool, nil, nil)
 	if err = s.Access.Bootstrap(ctx, "access-test-password"); err != nil {
 		t.Fatal(err)

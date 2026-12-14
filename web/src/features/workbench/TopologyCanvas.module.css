@@ -1,142 +1,220 @@
 .frame {
-  flex: none;
-  height: clamp(440px, 65dvh, 820px);
-  min-height: 0;
+  flex: 1;
+  min-height: 520px;
+  height: calc(100dvh - 64px);
   position: relative;
-  background: var(--page);
+  isolation: isolate;
+  background: var(--canvas);
+  overflow: hidden;
 }
 .frame:fullscreen {
   width: 100vw;
   height: 100dvh;
 }
+.flat {
+  position: absolute;
+  inset: 0;
+}
+.flat[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}
 .canvas {
-  --xy-background-color: color-mix(in srgb, var(--page) 72%, var(--surface));
+  --xy-background-color: var(--canvas);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-label-color: var(--muted);
 }
 .asset,
 .network {
   width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  color: var(--text);
-  box-shadow: var(--shadow-panel);
-}
-.asset {
   height: 100%;
-  padding: 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-left: 3px solid var(--network-color);
   position: relative;
   text-align: left;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px #1d29390a;
 }
-.asset[data-kind="router"] {
-  border-left-color: var(--accent);
-  border-radius: 10px;
-}
-.asset[data-selected="true"],
-.network[data-selected="true"] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-.asset:hover,
-.network:hover {
-  border-color: var(--network-color);
+.asset {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 28px 10px 12px;
 }
 .glyph {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 56px;
+  height: 60px;
   flex-shrink: 0;
-  border-radius: 6px;
-  color: var(--network-color);
-  background: color-mix(in srgb, var(--network-color) 10%, var(--surface));
+  overflow: visible;
 }
 .assetIdentity {
-  min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
 }
-.light {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--muted) 10%, transparent);
-}
-.light[data-state="running"] {
-  background: var(--positive);
-}
-.light[data-state="failed"] {
-  background: var(--negative);
-}
-.light[data-state="suspended"] {
-  background: var(--warning);
-}
-.asset strong {
+.asset strong,
+.network strong {
   display: block;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 22px;
   white-space: nowrap;
+  text-align: left;
 }
 .address,
 .cidr {
   color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 19px;
+  font: 450 14px/20px var(--font-mono);
+  white-space: nowrap;
+}
+.state {
+  position: absolute;
+  right: 13px;
+  top: 14px;
+  color: var(--muted);
+  display: flex;
+}
+.state[data-state="running"] svg {
+  fill: var(--positive);
+  color: var(--surface);
+  stroke-width: 2.4px;
+}
+.state[data-state="suspended"] {
+  color: var(--warning);
+}
+.state[data-state="failed"] {
+  color: var(--negative);
+}
+.asset[data-kind="router"] {
+  padding-left: 14px;
+  gap: 14px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-panel);
+}
+.asset[data-kind="router"] strong {
+  font-size: 18px;
+}
+.asset[data-kind="router"] .glyph {
+  width: 70px;
+  height: 60px;
+}
+.asset[data-bridge="true"] {
+  display: grid;
+  grid-template-rows: 90px 32px minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 9px 14px 8px;
+  border-radius: 11px;
+}
+.asset[data-bridge="true"] .glyph {
+  width: 86px;
+  height: 90px;
+}
+.asset[data-bridge="true"] strong {
+  font-size: 20px;
+  line-height: 28px;
+}
+.bridgePorts {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.bridgePorts button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  font: 500 12px/20px var(--font-mono);
+  color: var(--muted);
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.bridgePorts button span {
+  width: 7px;
+  height: 7px;
+  background: var(--wire);
+  border-radius: 50%;
+}
+.bridgePorts button code {
+  font: 500 14px/20px var(--font-mono);
+  color: var(--text);
+  margin-left: 8px;
+}
+.bridgePorts button[aria-pressed="true"],
+.bridgePorts button:hover {
+  background: color-mix(in srgb, var(--wire) 11%, var(--surface));
+  color: var(--wire);
+}
+.bridgePorts button[aria-pressed="true"] code {
+  color: var(--wire);
+}
+.asset[data-selected="true"],
+.network[data-selected="true"] {
+  border: 1px solid var(--accent);
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 5px var(--accent-soft);
+}
+.asset[data-affected="true"] {
+  border-color: var(--warning);
+  box-shadow: inset 0 0 0 0.4px var(--warning);
+  animation: trace 0.18s ease-out;
+}
+.asset[data-located="true"] {
+  box-shadow:
+    inset 0 0 0 1px var(--warning),
+    0 0 0 5px var(--warning-line);
+}
+.dns {
+  position: absolute;
+  bottom: 11px;
+  right: 12px;
+  color: var(--warning);
+  background: var(--warning-soft);
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 5px;
 }
 .network {
-  height: 100%;
   padding: 16px 18px;
-  border: 1px solid color-mix(in srgb, var(--network-color) 28%, var(--line));
-  border-top: 3px solid var(--network-color);
+  background: color-mix(in srgb, var(--network-color) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--network-color) 33%, var(--line));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--network-color) 5%, var(--surface));
   box-shadow: none;
 }
 .networkHeading {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  font-size: 13px;
-  text-align: left;
-}
-.networkGlyph {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid color-mix(in srgb, var(--network-color) 18%, transparent);
-  border-radius: 8px;
-  color: var(--network-color);
-  background: color-mix(in srgb, var(--network-color) 8%, var(--surface));
-  flex-shrink: 0;
-}
-.networkHeading > div {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
+  padding-bottom: 9px;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--network-color) 27%, var(--surface));
 }
 .networkHeading strong {
-  flex: 1;
-  white-space: nowrap;
-  font-weight: 600;
+  font-size: 17px;
+  line-height: 23px;
 }
-.networkCount {
-  margin-left: auto;
-  padding: 2px 7px;
-  background: color-mix(in srgb, var(--network-color) 10%, var(--surface));
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 11px;
-  font-family: var(--font-mono);
+.networkGlyph,
+.cidr {
+  color: var(--network-color);
+}
+.networkGlyph {
+  display: flex;
+  padding-top: 2px;
+}
+.cidr {
+  display: block;
+  margin-top: 5px;
+  margin-left: -29px;
+}
+.asset:hover,
+.network:hover {
+  border-color: var(--network-color);
 }
 .asset :global(.react-flow__handle),
 .network :global(.react-flow__handle) {
@@ -149,39 +227,138 @@
 .canvas :global(.react-flow__handle[data-editable="true"]) {
   opacity: 0.7;
 }
+
+.ports,
+.dependencies {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1100;
+}
+.dependencies {
+  z-index: 1099;
+  color: var(--warning);
+}
+.dependencies path {
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  fill: none;
+  stroke-dasharray: 0.055 0.069;
+  animation: trace 0.18s ease-out;
+}
+.dependencies circle {
+  fill: var(--surface);
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.ends {
+  pointer-events: none;
+}
+.ends[data-lit="true"] .socket {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: socket 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.port {
+  pointer-events: auto;
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wire);
+}
+.port:hover:not(:disabled),
+.port:focus-visible {
+  background: color-mix(in srgb, var(--wire) 12%, transparent);
+}
+.port:disabled {
+  pointer-events: none;
+}
+.port span {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--canvas);
+  padding: 0 3px;
+  font: 500 12px/17px var(--font-mono);
+}
 .tools {
   display: flex;
-  gap: 2px;
-  padding: 4px;
-  box-shadow: var(--shadow-panel);
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
   border: 1px solid var(--line);
+  border-radius: 11px;
   background: var(--surface);
-  border-radius: 9px;
-  overflow: hidden;
+  box-shadow: 0 4px 12px #15294b12;
+  position: absolute;
+  z-index: 6;
+  bottom: clamp(20px, 5vh, 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
 }
 .tools button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  align-items: center;
+  height: 36px;
+  min-width: 33px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 0 8px;
+}
+.pending {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pending {
+    animation: wheel 850ms linear infinite;
+  }
+}
+@keyframes wheel {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.tools button span {
+  padding-right: 3px;
 }
 .tools button:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
+.tools button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tools i {
+  height: 20px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 4px;
+}
 .error {
-  max-width: min(500px, 80vw);
-  padding: 10px 14px;
-  border: 1px solid var(--negative-line);
-  border-radius: 7px;
+  position: absolute;
+  top: 16px;
+  left: 16px;
   color: var(--negative);
   background: var(--negative-soft);
-  font-size: 13px;
+  padding: 8px 12px;
+  max-width: min(88%, 480px);
 }
 .canvas :global(.react-flow__minimap) {
   background: var(--surface);
@@ -190,10 +367,72 @@
   box-shadow: none;
 }
 .canvas :global(.react-flow__edge-text) {
-  font-family: var(--font-mono);
+  font: 500 14px var(--font-mono);
+  fill: var(--muted);
+}
+.canvas :global(.react-flow__edge-textbg) {
+  fill: var(--canvas);
+}
+@keyframes socket {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.6);
+  }
+}
+@keyframes trace {
+  from {
+    opacity: 0.68;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (min-width: 1050px) {
+  .frame {
+    min-height: 0;
+  }
 }
 @media (max-width: 760px) {
+  .frame {
+    height: 65dvh;
+    min-height: 400px;
+  }
+  .tools {
+    bottom: 14px;
+    gap: 2px;
+  }
+  .tools button span {
+    display: none;
+  }
   .canvas :global(.react-flow__minimap) {
     display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ends[data-lit="true"] .socket,
+  .asset[data-affected="true"],
+  .dependencies path {
+    animation: none;
+  }
+}
+
+.frame[data-focused="true"] .tools {
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (max-width: 1049px) {
+  .frame[data-focused="true"] {
+    height: clamp(420px, 60dvh, 670px);
+    min-height: 0;
+    flex-basis: clamp(420px, 60dvh, 670px);
+  }
+}
+@media (max-width: 600px) {
+  .frame[data-focused="true"] {
+    height: clamp(322px, 53dvh, 530px);
+    flex-basis: clamp(322px, 53dvh, 530px);
   }
 }

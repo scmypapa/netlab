@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Permission, RolePreset } from "../../api/client";
 import styles from "./AccessWorkspace.module.css";
 
-const labels: Record<Permission, string> = {
+export const permissionLabels: Record<Permission, string> = {
   read: "查看环境",
   operate: "启停与重启",
   session: "远程连接",
@@ -60,7 +60,7 @@ export function PermissionEditor({
       </div>
       <Collapse in={details}>
         <div className={styles.permissionGrid}>
-          {Object.entries(labels).map(([key, label]) => (
+          {Object.entries(permissionLabels).map(([key, label]) => (
             <Checkbox
               key={key}
               label={label}

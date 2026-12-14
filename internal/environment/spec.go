@@ -130,6 +130,12 @@ func Normalize(spec api.EnvironmentSpec, templates map[string]api.Template) (api
 	}
 	for _, network := range spec.Networks {
 		networks[network.Id] = network
+		// A gateway need not be a Netlab router (for example on a LAN).
+		// Reserve it before checking manually assigned addresses, too.
+		if network.Gateway != nil {
+			gateway, _ := netip.ParseAddr(*network.Gateway)
+			addresses[network.Id][gateway] = true
+		}
 	}
 	interfaceIDs := map[string]bool{}
 	for _, router := range *spec.Routers {
@@ -281,6 +287,7 @@ func Normalize(spec api.EnvironmentSpec, templates map[string]api.Template) (api
 				if addresses[nic.NetworkId][addr] {
 					return spec, Invalid("地址 %s 已占用", nic.Address)
 				}
+				nic.Address = addr.String()
 				addresses[nic.NetworkId][addr] = true
 			}
 		}

@@ -2262,8 +2262,21 @@ export interface components {
       revision: number;
       assets: components["schemas"]["AssetState"][];
       operation?: components["schemas"]["Operation"];
+      stopProgress?: components["schemas"]["StopProgress"];
       /** Format: date-time */
       updatedAt: string;
+    };
+    /** @description Current evidence for the visible targets of this ordinary stop. Historical operation results are unchanged. */
+    StopProgress: {
+      operationId: string;
+      confirmedAssetIds: string[];
+      pendingAssetIds: string[];
+      /** @description Pending assets eligible for a user-requested retry. Rechecked before ordinary shutdown, never forced. */
+      retryAssetIds: string[];
+    };
+    /** @description Optional precondition for a failed ordinary stop. A retry never expands beyond this set. */
+    StopRetryRequest: {
+      expectedAssetIds: string[];
     };
     Operation: {
       id: string;
@@ -2986,6 +2999,8 @@ export interface components {
       spec: components["schemas"]["EnvironmentSpec"];
       apply: boolean;
       clientRequestId?: string;
+      /** @description Optional precondition from the address-only preview. Does not authorize changes. */
+      expectedImpactId?: string;
     };
     ChangeItem: {
       id: string;
@@ -3000,6 +3015,8 @@ export interface components {
     ChangePreview: {
       revision: number;
       changes: components["schemas"]["ChangeItem"][];
+      /** @description Opaque review token for deployed address-only changes with stable interfaces. Echo it on confirmation. */
+      impactId?: string;
     };
     NodeRegistration: {
       name: string;
@@ -5212,6 +5229,13 @@ export interface operations {
         };
       };
       202: components["responses"]["Accepted"];
+      /** @description Revision or reviewed impact changed; request a fresh preview */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   saveView: {
@@ -5906,9 +5930,20 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["StopRetryRequest"];
+      };
+    };
     responses: {
       202: components["responses"]["Accepted"];
+      /** @description The requested set of eligible stop targets has changed. Refresh state and review again. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   listTemplates: {

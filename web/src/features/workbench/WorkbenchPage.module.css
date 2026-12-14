@@ -257,7 +257,7 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.assetName svg {
+.assetName svg:not(:global(.catalog-mark)) {
   flex-shrink: 0;
   color: var(--accent);
   background: var(--accent-soft);
@@ -328,9 +328,6 @@
   .assetTable td,
   .assetTable th {
     padding: 12px 8px;
-  }
-  .assetTable {
-    min-width: 540px;
   }
 }
 
@@ -444,11 +441,11 @@
   transition: width 400ms ease;
 }
 .storageWaveMotion {
-  animation: storageWave 12s linear infinite;
+  animation: storageWave 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes storageWave {
   to {
-    transform: translateX(-600px);
+    transform: translateX(-24px);
   }
 }
 .storageBalance {
@@ -471,4 +468,1090 @@
   .storageWave rect {
     transition: none;
   }
+}
+
+/* Workbench chrome is scoped to an open environment; other routes, portals,
+   permissions and console windows keep the established navigation. */
+.workbench {
+  --canvas: #f3f6fa;
+  --page: #f3f6fa;
+  --line: #d8e1ed;
+  --strong-line: #c8d6e9;
+  --text: #101828;
+  --muted: #596a7f;
+  --sub: #475467;
+  --accent: #175cd3;
+  --accent-soft: #e7f0ff;
+  --action: #175cd3;
+  --route-line: #748fb4;
+  --positive: #067a57;
+  --warning: #92400e;
+  --negative: #b42318;
+  --port-a: #175cd3;
+  --port-b: #117571;
+  --mantine-color-text: var(--text);
+  --mantine-color-body: var(--surface);
+  --mantine-color-default-border: var(--line);
+  --font-ui:
+    "Inter", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-ui);
+}
+:global(html[data-mantine-color-scheme="dark"]) .workbench {
+  --canvas: #101722;
+  --page: #101722;
+  --surface: #172231;
+  --line: #2c3c50;
+  --strong-line: #445774;
+  --text: #eaf1fa;
+  --muted: #8e9fb4;
+  --sub: #b8c5d6;
+  --accent: #9bc2ff;
+  --accent-soft: #223a60;
+  --action: #2c6bde;
+  --route-line: #7592b8;
+  --positive: #62d8af;
+  --warning: #f4c36d;
+  --negative: #ff9d91;
+  --port-a: #8dbbff;
+  --port-b: #6bd7c6;
+  --surface-hover: #23334a;
+  --mantine-color-default: var(--surface);
+  --mantine-color-default-hover: var(--surface-hover);
+}
+.chrome {
+  flex-shrink: 0;
+}
+.workbench[data-scene="true"] {
+  --panel-gap: 0px;
+  padding: 0;
+}
+.workbench[data-scene="true"] .body {
+  padding: 0;
+  align-items: stretch;
+}
+.workbench[data-scene="true"] .canvas {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 0;
+}
+.workbench[data-scene="true"] .canvas .viewContent {
+  min-height: 0;
+}
+.workbench .adjust {
+  background: var(--action);
+  color: white;
+  border-color: var(--action);
+}
+.workbench .adjust:hover {
+  filter: brightness(0.94);
+}
+.workbench .adjust:disabled {
+  opacity: 0.6;
+}
+@media (min-width: 1050px) {
+  .workbench[data-scene="true"] {
+    height: var(--workspace-height, 100dvh);
+    overflow: hidden;
+  }
+  .workbench[data-scene="true"] .body {
+    overflow: hidden;
+    flex-wrap: nowrap;
+  }
+  .workbench[data-scene="true"] .body > div,
+  .workbench[data-scene="true"] .body > div > div,
+  .workbench[data-scene="true"] .body aside {
+    height: auto !important;
+    align-self: stretch;
+    min-height: 0;
+    max-height: none;
+  }
+  .workbench[data-scene="true"] .body aside {
+    overflow-y: auto;
+  }
+
+  .workbench {
+    padding: 0;
+  }
+  .chrome {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 6px;
+    padding: 8px 20px;
+    min-height: 64px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    color: var(--text);
+  }
+  .header,
+  .toolbar {
+    display: contents;
+  }
+  .identity {
+    order: 1;
+    min-width: 0;
+    max-width: min(27vw, 460px);
+    gap: 6px;
+  }
+  .title {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .title h1 {
+    font-weight: 650;
+    font-size: 20px;
+    line-height: 28px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .title :global(.status-positive),
+  .workbench
+    :is([data-network="true"], [data-featured="true"])
+    :global(.status-positive) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  .title :global(.status-positive .status-dot),
+  .workbench
+    :is([data-network="true"], [data-featured="true"])
+    :global(.status-positive .status-dot) {
+    display: grid;
+    place-content: center;
+    width: 14px;
+    height: 14px;
+    background: var(--positive);
+  }
+  .title :global(.status-positive .status-dot)::before,
+  .workbench
+    :is([data-network="true"], [data-featured="true"])
+    :global(.status-positive .status-dot)::before {
+    content: "";
+    display: block;
+    width: 7px;
+    height: 4px;
+    border: solid var(--surface);
+    border-width: 0 0 1.8px 1.8px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  .storageUsage {
+    display: inline-flex;
+    gap: 0;
+    font-size: 0;
+    color: var(--muted);
+    padding: 6px;
+  }
+  .storageUsage strong,
+  .storageUsage svg:last-child,
+  .storageUsage > span {
+    display: none;
+  }
+  .actions {
+    order: 4;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .actions > button {
+    border-radius: 7px;
+  }
+  .actions .utility {
+    width: 36px;
+    padding: 0;
+    color: var(--sub);
+    border: none;
+    background: transparent;
+  }
+  .utility :global(.mantine-Button-label) {
+    display: none;
+  }
+  .utility :global(.mantine-Button-section) {
+    margin: 0;
+  }
+  .viewControls {
+    order: 2;
+    gap: 16px;
+    flex: 1 0 auto;
+    padding-left: 8px;
+    flex-wrap: nowrap;
+  }
+  .addControls {
+    order: 3;
+    margin: 0;
+    gap: 8px;
+    padding-right: 14px;
+    border-right: 1px solid var(--line);
+  }
+  .views {
+    --sc-padding: 0;
+    background: transparent;
+    border: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .views :global(.mantine-SegmentedControl-indicator) {
+    box-shadow: none;
+    background: transparent;
+  }
+  .views :global(.mantine-SegmentedControl-control::before) {
+    display: none;
+  }
+  .views :global(.mantine-SegmentedControl-label) {
+    border: 0;
+    box-shadow: none;
+    color: var(--sub);
+    position: relative;
+    line-height: 24px;
+    padding: 6px 12px;
+    border-radius: 6px;
+  }
+  .views :global(.mantine-SegmentedControl-label[data-active="true"]) {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .views :global(.mantine-SegmentedControl-indicator)::after {
+    content: "";
+    position: absolute;
+    inset: auto 14px -2px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .viewLabel {
+    font-size: 15px;
+    gap: 10px;
+  }
+  .taskButton {
+    color: var(--sub);
+    background: transparent;
+    font-size: 14px;
+    border: 0;
+    min-height: 36px;
+  }
+  .taskButton :global(.status) {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  .taskButton :global(.status-dot) {
+    width: 7px;
+    height: 7px;
+  }
+}
+@media (min-width: 1050px) and (max-width: 1460px) {
+  .chrome {
+    padding-inline: 14px;
+    column-gap: 10px;
+  }
+  .actions,
+  .viewControls,
+  .addControls {
+    gap: 4px;
+  }
+  .viewControls {
+    padding-left: 8px;
+  }
+  .addControls {
+    padding-right: 8px;
+  }
+  .views :global(.mantine-SegmentedControl-label) {
+    padding-inline: 8px;
+  }
+  .viewLabel {
+    padding-inline: 0;
+    gap: 6px;
+  }
+}
+@media (min-width: 1050px) and (max-width: 1210px) {
+  .taskButton > span:first-of-type {
+    display: none;
+  }
+  .identity {
+    max-width: 250px;
+  }
+  .actions .utility {
+    width: 28px;
+  }
+}
+@media (max-width: 1049px) {
+  .workbench[data-scene="true"] .header {
+    padding: 10px 14px;
+  }
+  .workbench[data-scene="true"] .toolbar {
+    margin: 0;
+    border-radius: 0;
+  }
+  .workbench[data-scene="true"] .body {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 1049px) {
+  .chrome {
+    background: var(--surface);
+  }
+  .storageUsage {
+    padding: 8px;
+    gap: 0;
+    font-size: 0;
+  }
+  .storageUsage strong,
+  .storageUsage svg:last-child,
+  .storageUsage > span {
+    display: none;
+  }
+  .workbench[data-scene="true"] .header {
+    column-gap: 8px;
+  }
+  .workbench[data-scene="true"] .toolbar {
+    padding: 8px 12px;
+  }
+}
+@media (max-width: 884px) {
+  .workbench[data-scene="true"] .body > div,
+  .workbench[data-scene="true"] .body > div > div {
+    width: 100% !important;
+  }
+  .workbench[data-scene="true"] .body > div > div {
+    padding-top: 8px;
+  }
+  .workbench[data-scene="true"] .body aside {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}
+@media (max-width: 560px) {
+  .workbench[data-scene="true"] .header {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .chrome .actions {
+    padding: 0;
+    gap: 6px;
+  }
+  .workbench[data-scene="true"] .toolbar,
+  .viewControls,
+  .addControls {
+    gap: 6px;
+  }
+  .taskButton > span:first-of-type {
+    display: none;
+  }
+  .taskButton {
+    gap: 4px;
+    padding: 6px;
+  }
+  .taskButton :global(.status) {
+    font-size: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    gap: 0;
+  }
+  .views :global(.mantine-SegmentedControl-label) {
+    padding-inline: 7px;
+  }
+}
+
+/* A focused asset has its own tools. Hide environment-level write actions so
+   “stop” can never be mistaken for a control for the displayed device. */
+.workbench[data-studio="true"]
+  :is(.actions, .viewControls, .storageUsage, .identity > a:first-child) {
+  display: none;
+}
+.workbench[data-studio="true"] .identity {
+  padding-left: 8px;
+}
+.workbench[data-studio="true"] .addControls {
+  margin-left: auto;
+  padding-right: 0;
+  border-right: 0;
+}
+@media (max-width: 1049px) {
+  .workbench[data-studio="true"] .chrome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .workbench[data-studio="true"] .header {
+    flex: 1;
+    min-width: 0;
+    min-height: 56px;
+    border-bottom: 0;
+  }
+  .workbench[data-studio="true"] .toolbar {
+    min-height: auto;
+    border: none;
+  }
+  .workbench[data-studio="true"] .identity {
+    max-width: 100%;
+  }
+  .workbench[data-studio="true"] .title h1 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .workbench[data-studio="true"] .title {
+    flex-wrap: nowrap;
+  }
+  .workbench[data-studio="true"] .body {
+    align-items: stretch;
+  }
+}
+
+/* The table and the inspector share one surface. Their separator replaces
+   the border of two nested cards; each paired row is one actual interface. */
+.workbench[data-catalog="true"] {
+  --panel-gap: 0px;
+  padding: 0;
+  background: var(--surface);
+}
+.workbench[data-catalog="true"] .body {
+  padding: 0;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.workbench[data-catalog="true"] .canvas {
+  background: var(--surface);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.assetList {
+  container-type: inline-size;
+  container-name: inventory;
+  min-width: 0;
+}
+.assetList > div:last-of-type {
+  min-width: 0;
+}
+.listTools {
+  gap: 12px;
+  padding: 16px 24px;
+}
+.listSearch {
+  margin-left: auto;
+  max-width: 350px;
+}
+.listStatus {
+  flex-basis: 136px;
+}
+.assetName {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 20px;
+  gap: 12px;
+  width: 100%;
+}
+.assetName :global(.catalog-mark) {
+  flex: 0 0 auto;
+}
+.assetTable th,
+.assetTable td {
+  padding: 12px 24px;
+}
+.assetTable th {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 20px;
+  padding-block: 10px;
+}
+.assetTable td {
+  font-size: 14px;
+  line-height: 22px;
+}
+.assetTable td:global(.mono) {
+  font-size: 13px;
+}
+.assetTable tbody tr[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.assetTable tbody tr[aria-selected="true"] .assetName {
+  color: var(--accent);
+}
+.networkPair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.networkPair > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.networkPair > i {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .assetTable tbody tr {
+    transition: background-color 0.15s;
+  }
+}
+@media (min-width: 885px) {
+  .workbench[data-catalog="true"] .body > div > div {
+    align-self: stretch;
+  }
+  .workbench[data-catalog="true"] .body aside {
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    position: sticky;
+    top: 0;
+    min-height: min(640px, 100vh);
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 884px) {
+  .workbench[data-catalog="true"] .body {
+    flex-direction: column;
+  }
+  .workbench[data-catalog="true"] .body > div {
+    order: -1;
+  }
+  .workbench[data-catalog="true"] .body > div,
+  .workbench[data-catalog="true"] .body > div > div,
+  .workbench[data-catalog="true"] .body aside {
+    padding: 0;
+    width: 100% !important;
+  }
+  .workbench[data-catalog="true"] .body aside {
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    flex-basis: 100%;
+    scroll-margin-top: 56px;
+  }
+  .workbench[data-catalog="true"] .canvas {
+    flex: 1 0 auto;
+  }
+}
+@container inventory (max-width:850px) {
+  .assetTable th,
+  .assetTable td {
+    padding-inline: 14px;
+  }
+  .listTools {
+    padding-inline: 14px;
+    gap: 8px;
+  }
+}
+@container inventory (max-width:635px) {
+  .listKind {
+    flex: 1 1 145px;
+  }
+  .listStatus {
+    flex: 1 1 122px;
+  }
+  .listSearch {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .assetTable,
+  .assetTable tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .assetTable thead {
+    position: absolute;
+    height: 1px;
+    width: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .assetTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 5px 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .assetTable tbody td {
+    border: none;
+    padding: 0;
+    min-width: 0;
+  }
+  .assetTable tbody td:nth-child(even) {
+    text-align: right;
+  }
+  .assetTable tbody td:nth-child(n + 3) {
+    color: var(--sub);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .assetTable tbody td:nth-child(even) .networkPair {
+    justify-content: flex-end;
+  }
+  .networkPair {
+    min-height: 22px;
+  }
+}
+
+.workbench[data-inset="true"] .canvas:not([data-view="traffic"]) {
+  background: var(--surface);
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+.workbench[data-inset="true"] .body {
+  padding: 0;
+}
+
+.endpoints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.endpoints button {
+  border: 0;
+  background: none;
+  color: var(--sub);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  min-height: 28px;
+  text-align: left;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.endpoints button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@container inventory (max-width:635px) {
+  .assetTable[data-connections] tbody tr td:nth-child(n + 3) {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+  .endpoints {
+    gap: 0 16px;
+  }
+  .endpoints button {
+    min-height: 32px;
+    color: var(--accent);
+  }
+}
+@media (max-width: 760px) {
+  .header:has(.actions > button[data-environment-menu]:only-child) .identity {
+    flex: 1;
+    width: auto;
+  }
+  .header .actions:has(> button[data-environment-menu]:only-child) {
+    width: auto;
+    padding: 0;
+    margin-left: auto;
+  }
+}
+
+/* The rail belongs to the product. A workspace only owns its subject,
+   the current lens and the actions available on that subject. */
+.workbench[data-inset="true"] {
+  background: var(--surface);
+  padding: 0;
+}
+.workbench[data-inset="true"] .toolbar {
+  margin: 0;
+  border-radius: 0;
+  border-inline: none;
+}
+@media (min-width: 1050px) {
+  .workbench[data-scene="true"] .chrome {
+    background: var(--canvas);
+    border-bottom: 0;
+    padding-block: 12px;
+  }
+  .workbench[data-studio="true"] .chrome {
+    padding-block: 6px;
+    min-height: 54px;
+  }
+  .workbench[data-scene="true"] .utility:hover,
+  .taskButton:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .workbench[data-scene="true"] .addControls {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .chrome [data-environment-menu] {
+    background: transparent;
+    border-color: transparent;
+  }
+  .chrome [data-environment-menu]:hover {
+    background: var(--surface-hover);
+  }
+  .chrome .viewControls .views :global(.mantine-SegmentedControl-label):hover {
+    color: var(--text);
+  }
+}
+@media (min-width: 1350px) {
+  .chrome {
+    padding-inline: 26px;
+    column-gap: 20px;
+  }
+  .chrome .title h1 {
+    font-size: 22px;
+    line-height: 30px;
+    letter-spacing: -0.35px;
+  }
+  .viewControls {
+    gap: 12px;
+  }
+  .views :global(.mantine-SegmentedControl-label) {
+    padding-inline: 15px;
+  }
+  .chrome .identity {
+    gap: 10px;
+  }
+  .assetList .listTools {
+    padding: 22px 32px 18px;
+  }
+}
+@media (max-width: 1049px) {
+  .workbench .chrome .toolbar {
+    margin: 0;
+    padding: 6px 14px 10px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .workbench[data-scene="true"] .chrome :is(.header, .toolbar) {
+    background: var(--canvas);
+    border: 0;
+  }
+  .workbench .views {
+    background: transparent;
+    padding: 0;
+    --sc-padding: 0;
+  }
+  .views :global(.mantine-SegmentedControl-label) {
+    color: var(--sub);
+    padding-block: 8px;
+  }
+  .views :global(.mantine-SegmentedControl-indicator) {
+    background: transparent;
+    box-shadow: inset 0 -2px var(--accent);
+    border-radius: 0;
+  }
+  .views :global(.mantine-SegmentedControl-label[data-active="true"]) {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .views :global(.mantine-SegmentedControl-control::before) {
+    display: none;
+  }
+  .viewLabel {
+    font-size: 14px;
+  }
+  .workbench .addControls .taskButton {
+    background: transparent;
+    border: 0;
+    min-height: 36px;
+  }
+  .workbench .chrome .actions .utility {
+    border-color: transparent;
+    background: transparent;
+    color: var(--sub);
+  }
+}
+@media (max-width: 560px) {
+  .workbench .chrome .toolbar {
+    padding-inline: 10px;
+  }
+  .workbench .chrome .actions {
+    gap: 4px;
+  }
+  .actions button:not(:global(.mantine-ActionIcon-root)) {
+    padding-inline: 10px;
+  }
+  .workbench .chrome .utility {
+    padding-inline: 0;
+  }
+  .workbench .chrome .identity {
+    align-items: center;
+  }
+  .viewLabel {
+    padding: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .views :global(.mantine-SegmentedControl-indicator) {
+    transition: none !important;
+  }
+}
+
+.rowTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.jump {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  outline-offset: 2px;
+}
+.jump:hover,
+.jump:focus-visible {
+  background: var(--accent-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .assetTable
+    tbody
+    tr:not(:hover, :focus-within, [aria-selected="true"])
+    .jump {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jump {
+    transition:
+      opacity 120ms ease,
+      background-color 125ms ease;
+  }
+}
+.assetTable .rowTitle .assetName {
+  flex: 1;
+  font-weight: 620;
+}
+.assetTable tr[aria-selected="true"] .rowTitle .assetName {
+  color: var(--accent);
+}
+@container inventory (min-width:900px) {
+  .assetTable tbody td {
+    padding-block: 17px;
+  }
+  .assetTable tbody td:first-child,
+  .assetTable thead th:first-child {
+    padding-left: 32px;
+  }
+  .assetTable .rowTitle .assetName {
+    font-size: 16px;
+    line-height: 22px;
+    gap: 16px;
+  }
+}
+@container inventory (max-width:635px) {
+  .assetTable .rowTitle .assetName {
+    gap: 8px;
+  }
+  .rowTitle .jump {
+    height: 40px;
+    flex-basis: 32px;
+  }
+}
+
+.blueprint {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.workbench :global(.empty-symbol):has(.blueprint) {
+  width: 156px;
+  height: 78px;
+  margin-bottom: 8px;
+}
+.changeReview {
+  margin-bottom: 24px;
+}
+.change {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.change strong {
+  font-weight: 600;
+}
+.change > span:first-child {
+  color: var(--sub);
+}
+.change[data-effect="add"] > span:first-child {
+  color: var(--accent);
+}
+.change:is([data-effect="remove"], [data-effect="replace"]) > span:first-child {
+  color: var(--negative);
+}
+.change .stopRequired {
+  color: var(--warning);
+  font-size: 13px;
+}
+.change p {
+  grid-column: 2/-1;
+  margin: 0;
+  color: var(--negative);
+  font-size: 13px;
+}
+.impact {
+  display: block;
+  color: var(--warning);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 26px;
+  margin-block: 2px 6px;
+}
+@media (max-width: 760px) {
+  .workbench .chrome[data-paired="true"] .header {
+    padding: 8px 12px 4px;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    border: 0;
+    min-height: 48px;
+  }
+  .chrome[data-paired="true"] .header .actions {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0;
+    flex-wrap: nowrap;
+  }
+  .chrome[data-paired="true"] .header .identity {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 5px;
+  }
+  .chrome[data-paired="true"] .identity > a {
+    flex-shrink: 0;
+  }
+  .chrome[data-paired="true"] .title {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .chrome[data-paired="true"] .title h1 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .chrome[data-paired="true"] .title :global(.status-positive) {
+    font-size: 0;
+    border: 0;
+    gap: 0;
+    padding: 0;
+    background: none;
+    flex: 0 0 auto;
+  }
+  .chrome[data-paired="true"] .title :global(.status-positive .status-dot) {
+    width: 11px;
+    height: 11px;
+    outline: 2px solid color-mix(in srgb, var(--positive) 20%, transparent);
+  }
+  .chrome[data-paired="true"] .toolbar {
+    padding: 2px 12px 7px;
+  }
+  .chrome[data-paired="true"] .addControls {
+    gap: 2px;
+    margin-left: auto;
+    flex: 0 0 auto;
+  }
+  .chrome[data-paired="true"] .utility {
+    border: 0;
+    background: transparent;
+    color: var(--sub);
+  }
+  .chrome[data-paired="true"] .utility:hover {
+    background: var(--surface-hover);
+  }
+  .chrome[data-paired="true"] .viewControls {
+    gap: 7px;
+  }
+  .chrome[data-paired="true"] .actions > button {
+    min-height: 34px;
+  }
+  .chrome[data-paired="true"]
+    .actions
+    .adjust
+    :global(.mantine-Button-section) {
+    display: none;
+  }
+  .chrome[data-paired="true"] .storageUsage {
+    flex: 0 0 auto;
+  }
+}
+@media (max-width: 380px) {
+  .workbench .chrome[data-paired="true"] .header {
+    padding-inline: 7px;
+  }
+  .chrome[data-paired="true"] .identity > a {
+    width: 24px;
+  }
+  .workbench .chrome[data-paired="true"] .toolbar {
+    padding-inline: 6px;
+    gap: 0;
+  }
+  .workbench
+    .chrome[data-paired="true"]
+    .views
+    :global(.mantine-SegmentedControl-label) {
+    padding-inline: 5px;
+  }
+  .chrome[data-paired="true"]
+    .actions
+    > button:not(:global(.mantine-ActionIcon-root)) {
+    padding-inline: 7px;
+  }
+}
+
+@media (max-width: 760px) {
+  .chrome[data-paired="true"] .title :global(.status-positive .status-dot) {
+    display: grid;
+    place-items: center;
+    width: 13px;
+    height: 13px;
+  }
+  .chrome[data-paired="true"]
+    .title
+    :global(.status-positive .status-dot)::before {
+    content: "";
+    display: block;
+    width: 7px;
+    height: 4px;
+    border: solid var(--surface);
+    border-width: 0 0 1.6px 1.6px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .workbench .chrome .actions :global(.mantine-ActionIcon-root) {
+    padding: 0;
+    min-width: 32px;
+    color: var(--sub);
+  }
+}
+
+/* The asset history is a drill-down with its own back control. Its adjacent
+   Stop command must not refer to the whole environment. */
+.workbench[data-workspace="observation"] .chrome {
+  display: none;
 }

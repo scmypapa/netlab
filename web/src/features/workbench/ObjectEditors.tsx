@@ -26,6 +26,7 @@ import { LoadMore, type CursorPagination } from "../../foundation/LoadMore";
 import { useCursorList } from "../../foundation/useCursorList";
 import { ErrorMessage } from "../../foundation/Feedback";
 import { networkOptions } from "./networking";
+import { InterfaceFields, useAssetInterfaces } from "./InterfaceFields";
 import styles from "./ObjectEditors.module.css";
 
 export function AssetEditor({
@@ -53,10 +54,7 @@ export function AssetEditor({
   );
   const [media, setMedia] = useState(asset?.media);
   const [name, setName] = useState(asset?.name ?? "");
-  const [networkIds, setNetworkIds] = useState(
-    asset?.interfaces.map((item) => item.networkId) ??
-      spec.networks.slice(0, 1).map((item) => item.id),
-  );
+  const ports = useAssetInterfaces(spec, asset);
   const [cpu, setCpu] = useState(asset?.resources.cpu ?? 2);
   const [memoryGiB, setMemoryGiB] = useState(
     (asset?.resources.memoryMiB ?? 2048) / 1024,
@@ -130,42 +128,62 @@ export function AssetEditor({
         );
     }
   };
-  const save = () =>
+  const save = () => {
+    if (ports.errors.some(Boolean)) return;
+    const original = asset?.guest;
+    const guestChanged =
+      hostname !== (original?.hostname ?? "") ||
+      username !== (original?.username ?? "") ||
+      sshKeys !== (original?.sshAuthorizedKeys?.join("\n") ?? "");
+    // Missing, empty and explicitly set values are not interchangeable in
+    // the control plane's diff (guest changes can replace the system disk).
+    const existing = templateId === asset?.templateId;
+    const guestSettings =
+      initialized && guestChanged
+        ? {
+            ...original,
+            hostname: hostname.trim() || undefined,
+            username: username.trim() || undefined,
+            sshAuthorizedKeys:
+              sshKeys === (original?.sshAuthorizedKeys?.join("\n") ?? "")
+                ? original?.sshAuthorizedKeys
+                : sshKeys
+                    .split("\n")
+                    .map((key) => key.trim())
+                    .filter(Boolean),
+          }
+        : existing
+          ? original
+          : undefined;
     onSave({
       ...asset,
       id: asset?.id ?? randomUUID(),
       name,
       templateId,
       storagePoolId: storagePoolId ?? undefined,
-      resources: { cpu, memoryMiB: memoryGiB * 1024, diskGiB: disk },
-      volumes,
-      media: template?.media?.length ? media : undefined,
-      restartPolicy: template?.kind === "container" ? restartPolicy : undefined,
+      resources: {
+        ...asset?.resources,
+        cpu,
+        memoryMiB: memoryGiB * 1024,
+        diskGiB: disk,
+      },
+      volumes:
+        existing && !asset?.volumes && !volumes.length ? undefined : volumes,
+      media: existing || template?.media?.length ? media : undefined,
+      restartPolicy:
+        existing && restartPolicy === (asset?.restartPolicy ?? "never")
+          ? asset?.restartPolicy
+          : template?.kind === "container"
+            ? restartPolicy
+            : undefined,
       pciBinding:
-        template?.kind === "vm" && pciBinding?.groupIds.length
+        (template?.kind === "vm" || existing) && pciBinding?.groupIds.length
           ? pciBinding
           : undefined,
-      guest: initialized
-        ? {
-            hostname: hostname.trim() || undefined,
-            username: username.trim() || undefined,
-            sshAuthorizedKeys: sshKeys
-              .split("\n")
-              .map((key) => key.trim())
-              .filter(Boolean),
-          }
-        : undefined,
-      interfaces: networkIds.map(
-        (networkId, index) =>
-          asset?.interfaces.find((item) => item.networkId === networkId) ?? {
-            id: randomUUID(),
-            networkId,
-            mac: "",
-            address: "",
-            primary: index === 0,
-          },
-      ),
+      guest: guestSettings,
+      interfaces: ports.interfaces,
     });
+  };
   return (
     <Drawer
       opened
@@ -215,10 +233,11 @@ export function AssetEditor({
             <MultiSelect
               label="连接网段"
               data={networkOptions(spec)}
-              value={networkIds}
-              onChange={setNetworkIds}
+              value={ports.networks}
+              onChange={ports.setNetworks}
               searchable
             />
+            <InterfaceFields editor={ports} />
             <div className={styles.resources}>
               <NumberInput
                 label="CPU · 核"
@@ -538,7 +557,11 @@ export function AssetEditor({
           </>
         )}
         <div className={styles.footer}>
-          <Button fullWidth type="submit" disabled={!templateId}>
+          <Button
+            fullWidth
+            type="submit"
+            disabled={!templateId || ports.errors.some(Boolean)}
+          >
             {asset ? "更新资产" : "添加到环境"}
           </Button>
         </div>

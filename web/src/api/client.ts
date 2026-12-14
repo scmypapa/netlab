@@ -573,6 +573,11 @@ export const api = {
   blueprints: (options?: ListOptions) =>
     list<Blueprint>("/blueprints", options),
   deleteBlueprint: (id: string) => request<void>(`/blueprints/${id}`, "DELETE"),
+  blueprintVersions: (id: string, options?: ListOptions) =>
+    list<Schema<"BlueprintVersionSummary">>(
+      `/blueprints/${encodeURIComponent(id)}/versions`,
+      options,
+    ),
   blueprintVersion: (id: string) =>
     request<BlueprintVersion>(`/blueprint-versions/${id}`),
   saveBlueprint: (id: string, body: Schema<"SaveBlueprint">) =>
@@ -680,17 +685,20 @@ export const api = {
     request<void>(`/environments/${id}/draft`, "DELETE"),
   saveView: (id: string, body: Schema<"CanvasView">) =>
     request<void>(`/environments/${id}/view`, "PUT", body),
-  preview: (id: string, body: Schema<"ChangeRequest">) =>
+  preview: (id: string, body: Schema<"ChangeRequest">, signal?: AbortSignal) =>
     request<Schema<"ChangePreview">>(
       `/environments/${id}/changes`,
       "POST",
       body,
+      signal,
     ),
   apply: (id: string, body: Schema<"ChangeRequest">) =>
     request<Operation>(`/environments/${id}/changes`, "POST", body),
   operations: (environmentId: string, options?: ListOptions) =>
     list<Operation>("/operations", options, { environmentId }),
   operation: (id: string) => request<Operation>(`/operations/${id}`),
+  retryStop: (id: string, body: Schema<"StopRetryRequest">) =>
+    request<Operation>(`/operations/${id}/retry`, "POST", body),
   retryOperation: (id: string) =>
     request<Operation>(`/operations/${id}/retry`, "POST"),
   templates: (options?: ListOptions) => list<Template>("/templates", options),

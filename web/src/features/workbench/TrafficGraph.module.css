@@ -97,11 +97,18 @@
 .empty {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
   pointer-events: none;
   color: var(--muted);
-  font-size: 13px;
+  background: var(--surface);
+  font-size: 14px;
+}
+.empty svg {
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
 }
 .error {
   position: absolute;

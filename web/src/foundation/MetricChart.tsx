@@ -112,6 +112,7 @@ export function MetricChart({
     };
   }, [theme]);
   useEffect(() => {
+    const span = Date.parse(history.end) - Date.parse(history.start);
     const css = getComputedStyle(host.current!);
     const muted = css.getPropertyValue("--muted").trim();
     const line = css.getPropertyValue("--line").trim();
@@ -331,6 +332,13 @@ export function MetricChart({
           axisLabel: {
             color: muted,
             hideOverlap: true,
+            // In short windows a midnight tick should be 00:00, not a lone day number.
+            formatter:
+              span <= 120000
+                ? "{HH}:{mm}:{ss}"
+                : span <= 86400000
+                  ? "{HH}:{mm}"
+                  : undefined,
             fontSize: 11,
             margin: 12,
           },

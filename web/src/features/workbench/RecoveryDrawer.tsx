@@ -12,6 +12,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  History,
   Copy,
   MoreHorizontal,
   Plus,
@@ -183,8 +184,9 @@ export function RecoveryDrawer({
         position="right"
         size="lg"
       >
-        <div className={styles.body}>
+        <div className={styles.body} data-section={section}>
           <SegmentedControl
+            aria-label="恢复来源"
             fullWidth
             value={section}
             onChange={setSection}
@@ -213,9 +215,18 @@ export function RecoveryDrawer({
             <Loading />
           ) : items.length ? (
             items.map((point) => (
-              <article key={point.id} className={styles.point}>
-                <div className={styles.icon}>
-                  <Archive size={20} />
+              <article
+                key={point.id}
+                className={styles.point}
+                data-ready={point.state === "ready"}
+                data-failed={!!point.error}
+              >
+                <div className={styles.icon} aria-hidden>
+                  {point.kind === "point" ? (
+                    <History size={18} />
+                  ) : (
+                    <Archive size={18} />
+                  )}
                 </div>
                 <div className={styles.content}>
                   <div className={styles.heading}>

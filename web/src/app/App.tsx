@@ -1,30 +1,17 @@
 import {
-  ActionIcon,
-  Avatar,
   Button,
-  Menu,
   PasswordInput,
   TextInput,
   useComputedColorScheme,
   useMantineColorScheme,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Boxes,
-  ChevronDown,
-  Layers3,
-  LogOut,
-  Moon,
-  Server,
-  Sun,
-  UsersRound,
-  Download,
-  KeyRound,
-} from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { NavLink, Route, Routes, useMatch } from "react-router-dom";
+import { Navigation } from "./Navigation";
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
+import { Route, Routes, useMatch } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { ErrorMessage, Loading } from "../foundation/Feedback";
+import { CatalogSymbols, EntryIllustration } from "../foundation/CatalogMark";
 import { EnvironmentsPage } from "../features/environments/EnvironmentsPage";
 import { PasswordDialog } from "../features/access/PasswordDialog";
 const TemplatesPage = lazy(() =>
@@ -94,93 +81,25 @@ export function App() {
     );
   return (
     <div className="app-shell">
-      <header className="global-header">
-        <NavLink to="/environments" className="brand" aria-label="Netlab 首页">
-          <img
-            className="brand-mark"
-            src="/netlab-icon.png"
-            alt=""
-            width={32}
-            height={32}
-          />
-          <span>
-            netlab<span className="brand-period">.</span>
-          </span>
-        </NavLink>
-        <nav className="primary-nav" aria-label="主导航">
-          <NavLink to="/environments">
-            <Layers3 size={17} />
-            环境
-          </NavLink>
-          <NavLink to="/templates">
-            <Boxes size={17} />
-            模板
-          </NavLink>
-          {identity.data?.administrator && (
-            <NavLink to="/resources">
-              <Server size={17} />
-              资源
-            </NavLink>
-          )}
-        </nav>
-        <div className="global-tools">
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            aria-label={scheme === "dark" ? "切换日间主题" : "切换夜间主题"}
-            onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}
-          >
-            {scheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-          </ActionIcon>
-          <Menu position="bottom-end">
-            <Menu.Target>
-              <button className="profile">
-                <Avatar size={26} radius="sm" color="gray">
-                  {identity.data?.name.slice(0, 1).toUpperCase()}
-                </Avatar>
-                <span>{identity.data?.name}</span>
-                <ChevronDown size={14} />
-              </button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<KeyRound size={15} />}
-                onClick={() => setPasswordOpen(true)}
-              >
-                修改密码
-              </Menu.Item>
-              {identity.data?.administrator && (
-                <Menu.Item
-                  leftSection={<Download size={15} />}
-                  onClick={() => setUpdatesOpen(true)}
-                >
-                  系统更新
-                </Menu.Item>
-              )}
-              {identity.data?.administrator && (
-                <Menu.Item
-                  component={NavLink}
-                  to="/accounts"
-                  leftSection={<UsersRound size={15} />}
-                >
-                  访问管理
-                </Menu.Item>
-              )}
-              <Menu.Item
-                leftSection={<LogOut size={15} />}
-                onClick={() => logout.mutate()}
-              >
-                退出登录
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </div>
-      </header>
+      <CatalogSymbols />
+      <Navigation
+        name={identity.data?.name ?? ""}
+        administrator={!!identity.data?.administrator}
+        dark={scheme === "dark"}
+        onToggleTheme={() =>
+          setColorScheme(scheme === "dark" ? "light" : "dark")
+        }
+        onPassword={() => setPasswordOpen(true)}
+        onUpdates={() => setUpdatesOpen(true)}
+        onLogout={() => logout.mutate()}
+      />
       <Suspense fallback={null}>
         {passwordOpen && (
           <PasswordDialog onClose={() => setPasswordOpen(false)} />
         )}
-        {updatesOpen && <UpdatePanel onClose={() => setUpdatesOpen(false)} />}
+        {identity.data?.administrator && updatesOpen && (
+          <UpdatePanel onClose={() => setUpdatesOpen(false)} />
+        )}
       </Suspense>
       <Suspense fallback={<Loading />}>
         <Routes>
@@ -200,6 +119,11 @@ export function App() {
 function Login() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [caps, setCaps] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const watchCaps = (event: React.KeyboardEvent) =>
+    setCaps(event.getModifierState("CapsLock"));
   const client = useQueryClient();
   useEffect(() => {
     const business = {
@@ -211,6 +135,9 @@ function Login() {
   }, [client]);
   const login = useMutation({
     mutationFn: () => api.login(name, password),
+    onError: () => {
+      window.requestAnimationFrame(() => input.current?.focus());
+    },
     onSuccess: async (identity) => {
       await client.cancelQueries();
       client.removeQueries({
@@ -221,30 +148,62 @@ function Login() {
   });
   return (
     <main className="login-shell">
-      <div className="login-brand">
-        <img src="/netlab-icon.png" alt="" width={48} height={48} />
-        <span>netlab.</span>
-      </div>
+      <CatalogSymbols />
+      <EntryIllustration />
       <form
         className="login-form"
+        aria-busy={login.isPending}
         onSubmit={(event) => {
           event.preventDefault();
+          if (login.isPending) return;
+          setVisible(false);
           login.mutate();
         }}
       >
-        <h1>登录 Netlab</h1>
+        <div className="login-brand">
+          <img src="/netlab-icon.png" alt="" width={44} height={44} />
+          <h1>登录 Netlab</h1>
+        </div>
         <TextInput
           label="账号"
           autoComplete="username"
           value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
+          readOnly={login.isPending}
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => {
+            if (login.isError) login.reset();
+            setName(event.currentTarget.value);
+          }}
           required
         />
         <PasswordInput
           label="密码"
+          ref={input}
+          visible={visible}
+          onVisibilityChange={setVisible}
+          visibilityToggleButtonProps={{
+            "aria-label": visible ? "隐藏密码" : "显示密码",
+            tabIndex: 0,
+            disabled: login.isPending,
+            onKeyDown: (event: React.KeyboardEvent) => {
+              // Mantine handles Space, but not Enter, on this icon.
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (!event.repeat) setVisible((value) => !value);
+            },
+          }}
+          readOnly={login.isPending}
+          description={caps ? "大写锁定已开启" : undefined}
+          onKeyDown={watchCaps}
+          onKeyUp={watchCaps}
+          onBlur={() => setCaps(false)}
           autoComplete="current-password"
           value={password}
-          onChange={(event) => setPassword(event.currentTarget.value)}
+          onChange={(event) => {
+            if (login.isError) login.reset();
+            setPassword(event.currentTarget.value);
+          }}
           required
         />
         <ErrorMessage error={login.error} />

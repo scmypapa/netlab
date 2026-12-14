@@ -1,7 +1,12 @@
 import { randomUUID } from "../../foundation/id";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { api, type EnvironmentSpec, type Schema } from "../../api/client";
+import {
+  api,
+  ApiError,
+  type EnvironmentSpec,
+  type Schema,
+} from "../../api/client";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useCursorList } from "../../foundation/useCursorList";
 
@@ -22,7 +27,32 @@ export function useWorkbench(id: string) {
   const state = useQuery({
     queryKey: ["state", id],
     queryFn: ({ signal }) => api.state(id, signal),
-    enabled: observing === id,
+    // Event streams are a refresh signal, not a prerequisite for the first read.
+    enabled: observing === id || Boolean(environment.data?.appliedSpec),
+    refetchInterval: ({ state: { data, error } }) => {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status))
+        return false;
+      const op = data?.operation;
+      if (
+        data?.id !== id ||
+        !op ||
+        (op.environmentId && op.environmentId !== id)
+      )
+        return false;
+      // A 202 can precede planning. There is deliberately no stopProgress in
+      // that window, and the event stream can be disconnected. Read only this
+      // environment; never turn a stale response into another control request.
+      if (
+        (op.kind === "stop" || op.kind === "change") &&
+        (op.state === "queued" || op.state === "running")
+      )
+        return 2500;
+      return op.kind === "stop" &&
+        op.id === data.stopProgress?.operationId &&
+        data.stopProgress.pendingAssetIds.length
+        ? 15000
+        : false;
+    },
   });
   const services = useQuery({
     queryKey: ["services", id],
@@ -117,6 +147,8 @@ export function useWorkbench(id: string) {
       setObserving(id);
       refreshState();
     };
+    events.onerror = () =>
+      setObserving((current) => (current === id ? undefined : current));
     events.addEventListener("runtime.changed", refreshState);
     events.addEventListener("security.changed", () => {
       void client.invalidateQueries({ queryKey: ["security", id] });
@@ -153,7 +185,14 @@ export function useWorkbench(id: string) {
       void client.invalidateQueries({ queryKey: ["services", id] });
       void client.invalidateQueries({ queryKey: ["vpn-access", id] });
     }
-  }, [state.data, environment.data, client, id]);
+  }, [
+    state.data?.status,
+    state.data?.revision,
+    environment.data?.status,
+    environment.data?.revision,
+    client,
+    id,
+  ]);
   const beginEdit = () => {
     if (environment.data) {
       setSpec(
@@ -180,17 +219,42 @@ export function useWorkbench(id: string) {
     },
   });
   const preview = useMutation({
-    mutationFn: () =>
-      api.preview(id, { expectedRevision: baseRevision, spec, apply: false }),
+    mutationFn: async () => {
+      const result = await api.preview(id, {
+        expectedRevision: baseRevision,
+        spec,
+        apply: false,
+      });
+      if (result.revision !== baseRevision)
+        throw new Error("环境已更新，请先比较草稿与当前配置");
+      return { ...result, spec };
+    },
   });
   const apply = useMutation({
-    mutationFn: () =>
-      api.apply(id, {
-        expectedRevision: preview.data!.revision,
-        spec,
-        apply: true,
-        clientRequestId: randomUUID(),
-      }),
+    mutationFn: async () => {
+      if (
+        !preview.data?.changes.length ||
+        preview.data.spec !== spec ||
+        baseRevision !== environment.data?.revision ||
+        (state.data && state.data.revision !== baseRevision)
+      )
+        throw new Error("环境或草稿已更新，请重新确认");
+      return api
+        .apply(id, {
+          expectedRevision: baseRevision,
+          expectedImpactId: preview.data.impactId,
+          spec: preview.data.spec,
+          apply: true,
+          clientRequestId: randomUUID(),
+        })
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 409) {
+            refresh();
+            throw new ApiError(409, "影响范围已变化，请重新预览");
+          }
+          throw error;
+        });
+    },
     onSuccess: () => {
       setEditing(false);
       preview.reset();
@@ -229,8 +293,24 @@ export function useWorkbench(id: string) {
       ),
   });
   const retry = useMutation({
-    mutationFn: api.retryOperation,
-    onSuccess: refresh,
+    mutationFn: ({
+      operationId,
+      expectedAssetIds,
+    }: {
+      operationId: string;
+      expectedAssetIds?: string[];
+    }) =>
+      expectedAssetIds
+        ? api.retryStop(operationId, { expectedAssetIds })
+        : api.retryOperation(operationId),
+    onSettled: async () => {
+      // Keep the retry control locked until the current scope has been read again.
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["state", id] }),
+        client.invalidateQueries({ queryKey: ["operations", id] }),
+        client.invalidateQueries({ queryKey: ["environment", id] }),
+      ]);
+    },
   });
   const exposeService = useMutation({
     mutationFn: ({

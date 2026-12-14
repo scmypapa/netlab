@@ -356,6 +356,12 @@ export default function TrafficWorkspace({
       ref={host}
       className={styles.workspace}
       aria-label="流量分析"
+      data-quiet={
+        graphVisible &&
+        !inlinePackets &&
+        data.traffic.isSuccess &&
+        !graphLinks.length
+      }
       data-traffic-workspace
     >
       <header className={styles.toolbar}>
@@ -623,7 +629,12 @@ export default function TrafficWorkspace({
       >
         <header>
           <strong>流量趋势</strong>
-          <span>接收 ┄　发送 ━</span>
+          <span className={styles.lineKey}>
+            <i />
+            接收
+            <i />
+            发送
+          </span>
           <span>{unit.unit}/s</span>
         </header>
         {data.history.data && (

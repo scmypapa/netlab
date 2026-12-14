@@ -392,8 +392,11 @@ test("节点存储登记、引用拒绝与删除任务重试", async ({ page }) 
     });
   });
   await page.goto("/resources/storage");
-  await expect(page.getByText("80 GiB", { exact: true })).toBeVisible();
-  await expect(page.getByText("100 GiB", { exact: true })).toBeVisible();
+  const pool = page
+    .getByRole("group", { name: "选择存储池" })
+    .getByRole("button", { name: /本地存储/ });
+  await expect(pool.getByText("80 GiB 可用", { exact: true })).toBeVisible();
+  await expect(pool.getByText("总容量 100 GiB", { exact: true })).toBeVisible();
   await expect(page.getByText("准备中", { exact: true })).toHaveCount(0);
   await expect(page.getByText("两个就绪的 KVM 节点")).toBeVisible();
   await expect(page.getByText("至少一块专用盘")).toBeVisible();

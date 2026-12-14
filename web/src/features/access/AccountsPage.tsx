@@ -1,3 +1,4 @@
+import { CatalogSearch } from "../../foundation/CatalogSearch";
 import {
   ActionIcon,
   Button,
@@ -12,15 +13,15 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronDown,
   Copy,
   KeyRound,
   MoreHorizontal,
   Plus,
-  Search,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState, useId } from "react";
 import {
   api,
   type Principal,
@@ -32,12 +33,15 @@ import { copyText } from "../../foundation/clipboard";
 import { dateTime } from "../../foundation/format";
 import { LoadMore } from "../../foundation/LoadMore";
 import { useCursorList } from "../../foundation/useCursorList";
+import { GrantSummary } from "./GrantSummary";
 import { GrantEditor } from "./GrantEditor";
 import styles from "./AccessWorkspace.module.css";
 
 export function AccountsPage() {
   const identity = useQuery({ queryKey: ["identity"], queryFn: api.identity });
   const [kind, setKind] = useState("user");
+  const [expanded, setExpanded] = useState<string>();
+  const summaryId = useId();
   const [query, setQuery] = useState("");
   const [search] = useDebouncedValue(query, 250);
   const accounts = useCursorList(
@@ -49,8 +53,10 @@ export function AccountsPage() {
   const [issuing, setIssuing] = useState(false);
   const [revoking, setRevoking] = useState<Principal>();
   const client = useQueryClient();
-  const refresh = () =>
+  const refresh = () => {
     void client.invalidateQueries({ queryKey: ["principals"] });
+    void client.invalidateQueries({ queryKey: ["principal-grants"] });
+  };
   const revoke = useMutation({
     mutationFn: () => api.revokeToken(revoking!.id),
     onSuccess: () => {
@@ -96,29 +102,34 @@ export function AccountsPage() {
               key={value}
               className={kind === value ? "selected" : ""}
               aria-pressed={kind === value}
-              onClick={() => setKind(value)}
+              onClick={() => {
+                setExpanded(undefined);
+                setKind(value);
+              }}
             >
               {label}
             </button>
           ))}
         </div>
-        <TextInput
-          aria-label="搜索账号"
-          placeholder="搜索账号"
-          leftSection={<Search size={16} />}
+        <CatalogSearch
+          label="搜索账号"
           value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
+          onChange={(text) => {
+            setQuery(text);
+            setExpanded(undefined);
+          }}
         />
       </div>
       <ErrorMessage error={accounts.error ?? toggle.error} />
       {accounts.isPending ? (
         <Loading />
       ) : accounts.data?.length ? (
-        <div className="table-surface">
+        <div className={styles.directory}>
           <table className={`data-table ${styles.accountTable}`}>
             <thead>
               <tr>
                 <th>名称</th>
+                <th>授权范围</th>
                 <th>状态</th>
                 <th>{kind === "user" ? "创建时间" : "有效期"}</th>
                 <th />
@@ -126,103 +137,153 @@ export function AccountsPage() {
             </thead>
             <tbody>
               {accounts.data.map((principal) => (
-                <tr key={principal.id}>
-                  <td>
-                    <div className={styles.accountName}>
-                      {kind === "user" ? (
-                        <UserRound size={19} />
-                      ) : (
-                        <KeyRound size={19} />
+                <Fragment key={principal.id}>
+                  <tr data-open={expanded === principal.id}>
+                    <td>
+                      <div
+                        className={styles.accountName}
+                        title={principal.name}
+                      >
+                        {kind === "user" ? (
+                          <UserRound size={19} />
+                        ) : (
+                          <KeyRound size={19} />
+                        )}
+                        {kind === "user" ? (
+                          <button
+                            type="button"
+                            onClick={() => setEditing(principal)}
+                          >
+                            {principal.name}
+                          </button>
+                        ) : (
+                          <strong>{principal.name}</strong>
+                        )}
+                      </div>
+                      {identity.data.id === principal.id && (
+                        <span className={styles.you}>你</span>
                       )}
-                      {kind === "user" ? (
+                    </td>
+                    <td>
+                      {principal.administrator ? (
+                        <span className={styles.adminLabel}>
+                          <ShieldCheck size={16} />
+                          系统管理员
+                        </span>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => setEditing(principal)}
+                          className={styles.disclose}
+                          aria-expanded={expanded === principal.id}
+                          aria-label={`查看${principal.name}的授权范围`}
+                          aria-controls={
+                            expanded === principal.id ? summaryId : undefined
+                          }
+                          onClick={() =>
+                            setExpanded(
+                              expanded === principal.id
+                                ? undefined
+                                : principal.id,
+                            )
+                          }
                         >
-                          {principal.name}
+                          {expanded === principal.id ? "收起范围" : "查看范围"}
+                          <ChevronDown size={15} />
                         </button>
-                      ) : (
-                        <strong>{principal.name}</strong>
                       )}
-                    </div>
-                    {principal.administrator && (
-                      <span className={styles.adminLabel}>
-                        <ShieldCheck size={13} />
-                        管理员
+                    </td>
+                    <td>
+                      <span
+                        className={styles.state}
+                        data-inactive={
+                          principal.disabled ||
+                          Boolean(
+                            principal.expiresAt &&
+                            new Date(principal.expiresAt) < new Date(),
+                          )
+                        }
+                      >
+                        {principal.disabled
+                          ? kind === "token"
+                            ? "已撤销"
+                            : "已停用"
+                          : principal.expiresAt &&
+                              new Date(principal.expiresAt) < new Date()
+                            ? "已过期"
+                            : "正常"}
                       </span>
-                    )}
-                  </td>
-                  <td>
-                    <span
-                      className={styles.state}
-                      data-inactive={
-                        principal.disabled ||
-                        Boolean(
-                          principal.expiresAt &&
-                          new Date(principal.expiresAt) < new Date(),
-                        )
-                      }
-                    >
-                      {principal.disabled
-                        ? kind === "token"
-                          ? "已撤销"
-                          : "已停用"
-                        : principal.expiresAt &&
-                            new Date(principal.expiresAt) < new Date()
-                          ? "已过期"
-                          : "正常"}
-                    </span>
-                  </td>
-                  <td className="muted">
-                    {kind === "user"
-                      ? dateTime(principal.createdAt)
-                      : principal.expiresAt
-                        ? dateTime(principal.expiresAt)
-                        : "长期有效"}
-                  </td>
-                  <td className="table-action">
-                    {
-                      <Menu position="bottom-end">
-                        <Menu.Target>
-                          <ActionIcon
-                            variant="subtle"
-                            aria-label={`管理${principal.name}`}
-                          >
-                            <MoreHorizontal size={18} />
-                          </ActionIcon>
-                        </Menu.Target>
-                        <Menu.Dropdown>
-                          {kind === "user" ? (
-                            <>
-                              <Menu.Item onClick={() => setEditing(principal)}>
-                                编辑账号
-                              </Menu.Item>
-                              <Menu.Item
-                                onClick={() => toggle.mutate(principal)}
-                              >
-                                {principal.disabled ? "启用" : "停用"}
-                              </Menu.Item>
-                            </>
-                          ) : (
-                            <Menu.Item
-                              color="red"
-                              onClick={() => setRevoking(principal)}
+                    </td>
+                    <td className="muted">
+                      {kind === "user"
+                        ? dateTime(principal.createdAt)
+                        : principal.expiresAt
+                          ? dateTime(principal.expiresAt)
+                          : "长期有效"}
+                    </td>
+                    <td className="table-action">
+                      {
+                        <Menu position="bottom-end">
+                          <Menu.Target>
+                            <ActionIcon
+                              variant="subtle"
+                              aria-label={`管理${principal.name}`}
                             >
-                              撤销 Token
-                            </Menu.Item>
-                          )}
-                        </Menu.Dropdown>
-                      </Menu>
-                    }
-                  </td>
-                </tr>
+                              <MoreHorizontal size={18} />
+                            </ActionIcon>
+                          </Menu.Target>
+                          <Menu.Dropdown>
+                            {kind === "user" ? (
+                              <>
+                                <Menu.Item
+                                  onClick={() => setEditing(principal)}
+                                >
+                                  编辑账号
+                                </Menu.Item>
+                                <Menu.Item
+                                  disabled={toggle.isPending}
+                                  onClick={() => toggle.mutate(principal)}
+                                >
+                                  {principal.disabled ? "启用" : "停用"}
+                                </Menu.Item>
+                              </>
+                            ) : (
+                              <Menu.Item
+                                color="red"
+                                onClick={() => setRevoking(principal)}
+                              >
+                                撤销 Token
+                              </Menu.Item>
+                            )}
+                          </Menu.Dropdown>
+                        </Menu>
+                      }
+                    </td>
+                  </tr>
+                  {!principal.administrator && expanded === principal.id && (
+                    <tr className={styles.extra}>
+                      <td colSpan={5}>
+                        <GrantSummary id={summaryId} principal={principal} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
         !accounts.error && (
-          <Empty icon={<UserRound size={28} />} title="暂无账号" />
+          <Empty
+            icon={<UserRound size={28} />}
+            title={
+              query
+                ? "没有匹配的账号"
+                : kind === "user"
+                  ? "暂无账号"
+                  : "暂无服务 Token"
+            }
+            clearFilters={query ? () => setQuery("") : undefined}
+          />
         )
       )}
       <LoadMore list={accounts} />

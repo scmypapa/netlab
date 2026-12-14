@@ -2,7 +2,7 @@ import { randomUUID } from "../../foundation/id";
 import { Button, Modal, Select } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Monitor } from "lucide-react";
+import { Monitor, MoveRight, PauseCircle, Activity } from "lucide-react";
 import { api, type Asset } from "../../api/client";
 import { Empty, ErrorMessage, Loading } from "../../foundation/Feedback";
 import { memory } from "../../foundation/format";
@@ -48,6 +48,11 @@ export function MigrationDialog({
       onClose();
     },
   });
+  const selected = nodes.data?.find((node) => node.id === target);
+  const source = nodes.data?.find((node) => node.current);
+  const pool = pools.data?.find((item) => item.id === storage);
+  const live =
+    selected?.live && (!storage || storage === selected.sourceStoragePoolId);
   return (
     <Modal
       opened
@@ -98,7 +103,9 @@ export function MigrationDialog({
                   </span>
                 </span>
                 <span className={styles.mode}>
-                  {node.live ? "在线迁移" : "停机迁移"}
+                  {(node.id === target ? live : node.live)
+                    ? "在线迁移"
+                    : "停机迁移"}
                 </span>
               </label>
             ))}
@@ -136,6 +143,21 @@ export function MigrationDialog({
             />
           </details>
         ) : null}
+        {selected && (
+          <div className={styles.route} data-live={!!live} aria-live="polite">
+            <span>{source?.name ?? asset.name}</span>
+            <MoveRight key={selected.id} size={24} aria-hidden />
+            <strong>
+              {selected.name}
+              {pool && <span>{pool.name}</span>}
+            </strong>
+            {live ? (
+              <Activity aria-hidden size={18} />
+            ) : (
+              <PauseCircle aria-hidden size={18} />
+            )}
+          </div>
+        )}
         <ErrorMessage error={migration.error ?? pools.error} />
         <div className={styles.actions}>
           <Button variant="default" onClick={onClose}>
@@ -144,23 +166,13 @@ export function MigrationDialog({
           <Button
             disabled={
               !nodes.data?.length ||
-              Boolean(
-                nodes.data?.find((node) => node.id === target)?.current &&
-                !storage,
-              )
+              !!(target && !selected) ||
+              !!(selected?.current && !storage)
             }
             loading={migration.isPending}
             onClick={() => migration.mutate()}
           >
-            {target
-              ? nodes.data?.find((node) => node.id === target)?.live &&
-                (!storage ||
-                  storage ===
-                    nodes.data.find((node) => node.id === target)
-                      ?.sourceStoragePoolId)
-                ? "在线迁移"
-                : "停机迁移"
-              : "迁移"}
+            {target ? (live ? "在线迁移" : "停机迁移") : "迁移"}
           </Button>
         </div>
       </div>

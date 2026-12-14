@@ -257,14 +257,38 @@ test("设计迁移：环境性能区分当前快照和历史，支持切换指�
 test("集群历史覆盖全量，节点卡片展示实测并下钻", async ({ page }) => {
   const requests = await fixture(page);
   await page.goto("/resources");
-  const card = page.getByRole("button", { name: /计算节点 A/ });
-  await expect(card).toContainText("2.5");
+  const card = page.getByRole("article", { name: "计算节点 A", exact: true });
+  const compare = card.getByRole("button", {
+    name: "共享节点资源",
+    exact: true,
+  });
+  await expect(compare).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    card.getByRole("group", { name: "计算节点 A CPU 使用率", exact: true }),
+  ).toContainText("15.6%");
+  await compare.click();
+  await expect(compare).toHaveAttribute("aria-expanded", "true");
+  await expect(card).not.toContainText(/宿主实测|余 13.5|近 1 分钟趋势/);
   await expect(card.getByLabel("已分配", { exact: true })).toContainText(
-    "8 / 16 vCPU",
+    "已分配 8",
   );
-  await card.click();
+  await expect(card.getByLabel("已分配", { exact: true })).toContainText(
+    "上限 16（1×）",
+  );
+  await expect(card.getByLabel("已分配", { exact: true })).toContainText(
+    "16 / 62 GiB",
+  );
+  await card
+    .getByRole("button", { name: "查看计算节点 A", exact: true })
+    .click();
   const drawer = page.getByRole("dialog", { name: "计算节点 A" });
   await expect(drawer.getByRole("region", { name: "节点性能" })).toBeVisible();
+  const cpu = drawer.getByRole("region", { name: "CPU趋势" });
+  const ram = drawer.getByRole("region", { name: "内存趋势" });
+  await expect(cpu).toContainText("2.5");
+  await expect(cpu).toContainText("总容量 16 核");
+  await expect(ram).toContainText("8");
+  await expect(ram).toContainText("总容量 64 GiB");
   await expect
     .poll(() =>
       requests.some((url) => url.searchParams.get("nodeId") === "one"),

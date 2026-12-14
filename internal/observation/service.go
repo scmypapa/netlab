@@ -15,6 +15,7 @@ import (
 	"netlab.local/core/api"
 	"netlab.local/core/db/queries"
 	"netlab.local/core/internal/metrics"
+	"netlab.local/core/internal/operation"
 	"netlab.local/core/internal/transport"
 )
 
@@ -128,13 +129,19 @@ func (s Service) watch(ctx context.Context, node queries.ListObservedNodesRow) {
 			if err != nil {
 				return err
 			}
-			return q.ApplyNodeObservation(ctx, queries.ApplyNodeObservationParams{NodeID: node.ID, Results: data, Snapshot: batch.Snapshot, ObservedAt: pgtype.Timestamptz{Time: batch.ObservedAt, Valid: true}})
+			affected, err := q.ApplyNodeObservationEvents(ctx, queries.ApplyNodeObservationParams{NodeID: node.ID, Results: data, Snapshot: batch.Snapshot, ObservedAt: pgtype.Timestamptz{Time: batch.ObservedAt, Valid: true}})
+			if err == nil {
+				s.refreshStops(ctx, q, affected)
+			}
+			return err
 		})
 		if ctx.Err() != nil {
 			return
 		}
-		if saveErr := q.MarkObservedNodeOffline(ctx, node.ID); saveErr != nil {
+		if affected, saveErr := q.MarkObservedNodeOfflineEvents(ctx, node.ID); saveErr != nil {
 			slog.Error("node observation disconnect", "node", node.ID, "error", saveErr)
+		} else {
+			s.refreshStops(ctx, q, affected)
 		}
 		slog.Warn("node observation disconnected", "node", node.ID, "error", err)
 		select {
@@ -142,5 +149,18 @@ func (s Service) watch(ctx context.Context, node queries.ListObservedNodesRow) {
 			return
 		case <-time.After(2 * time.Second):
 		}
+	}
+}
+
+// A list projection must neither hold the observer's runtime locks nor turn a
+// healthy live stream into an offline node when the projection itself fails.
+func (s Service) refreshStops(ctx context.Context, q *queries.Queries, affected []string) {
+	if len(affected) == 0 {
+		return
+	}
+	project, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := (operation.Service{Pool: s.Pool, Queries: q}).ReconcileStops(project, affected); err != nil && ctx.Err() == nil {
+		slog.Warn("stop status projection", "error", err)
 	}
 }

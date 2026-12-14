@@ -5,7 +5,7 @@ import {
   Select,
   Switch,
 } from "@mantine/core";
-import { RefreshCw } from "lucide-react";
+import { ArrowDown, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Asset, type Schema } from "../../api/client";
 import { ErrorMessage } from "../../foundation/Feedback";
@@ -31,11 +31,20 @@ export function LogDrawer({
   const [error, setError] = useState<Error>();
   const output = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
+  const [browsing, setBrowsing] = useState(false);
+  const jumpToEnd = () => {
+    if (!output.current) return;
+    atEnd.current = true;
+    output.current.scrollTop = output.current.scrollHeight;
+    output.current.focus({ preventScroll: true });
+    setBrowsing(false);
+  };
   useEffect(() => {
     const controller = new AbortController();
     setChunks([]);
     setError(undefined);
     setStatus("连接中");
+    setBrowsing(false);
     atEnd.current = true;
     void api
       .assetLogs(
@@ -87,6 +96,7 @@ export function LogDrawer({
     >
       <div className={styles.toolbar}>
         <SegmentedControl
+          aria-label="日志来源"
           size="xs"
           value={stream}
           onChange={setStream}
@@ -122,29 +132,59 @@ export function LogDrawer({
         >
           <RefreshCw size={15} />
         </ActionIcon>
+        <span
+          role="status"
+          className={styles.status}
+          data-connected={status === "实时"}
+        >
+          {status}
+        </span>
       </div>
       <ErrorMessage error={error} />
-      <pre
-        ref={output}
-        className={styles.output}
-        aria-label="容器日志"
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          atEnd.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight <
-            32;
-        }}
-      >
-        {chunks.map((chunk, index) => (
-          <span
-            key={index}
-            className={chunk.stream === "stderr" ? styles.stderr : undefined}
+      <div className={styles.reading}>
+        <pre
+          ref={output}
+          className={styles.output}
+          aria-label="容器日志"
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === "End" && !event.shiftKey) {
+              event.preventDefault();
+              jumpToEnd();
+            }
+          }}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            const reached =
+              element.scrollHeight - element.scrollTop - element.clientHeight <
+              32;
+            if (reached !== atEnd.current) {
+              atEnd.current = reached;
+              setBrowsing(!reached);
+            }
+          }}
+        >
+          {chunks.map((chunk, index) => (
+            <span
+              key={index}
+              className={chunk.stream === "stderr" ? styles.stderr : undefined}
+            >
+              {chunk.data}
+            </span>
+          ))}
+        </pre>
+        {browsing && (
+          <button
+            className={styles.jump}
+            onClick={jumpToEnd}
+            type="button"
+            aria-keyshortcuts="End"
           >
-            {chunk.data}
-          </span>
-        ))}
-      </pre>
-      <div className={styles.status}>{status}</div>
+            <ArrowDown size={15} aria-hidden />
+            回到最新
+          </button>
+        )}
+      </div>
     </Drawer>
   );
 }

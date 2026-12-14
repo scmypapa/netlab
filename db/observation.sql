@@ -1,7 +1,7 @@
 -- name: ListObservedNodes :many
 SELECT id,endpoint FROM nodes ORDER BY id;
 
--- name: ApplyNodeObservation :exec
+-- name: ApplyNodeObservationEvents :many
 WITH previous_node AS MATERIALIZED (
  SELECT id,state FROM nodes WHERE id=sqlc.arg(node_id)::text
 ), node_ready AS (
@@ -41,15 +41,22 @@ WITH previous_node AS MATERIALIZED (
  SELECT a.environment_id FROM runtime_assets a,previous_node n WHERE a.node_id=n.id AND a.current AND n.state<>'ready'
 )
 INSERT INTO events(environment_id,kind,payload)
-SELECT environment_id,'runtime.changed',jsonb_build_object('nodeId',sqlc.arg(node_id)::text) FROM affected;
+SELECT environment_id,'runtime.changed',jsonb_build_object('nodeId',sqlc.arg(node_id)::text) FROM affected RETURNING environment_id::text;
 
--- name: MarkObservedNodeOffline :exec
+-- name: MarkObservedNodeOfflineEvents :many
 WITH changed AS (
  UPDATE nodes SET state='offline' WHERE id=$1 AND state<>'offline' RETURNING id
 )
 INSERT INTO events(environment_id,kind,payload)
 SELECT DISTINCT a.environment_id,'runtime.changed',jsonb_build_object('nodeId',a.node_id)
-FROM runtime_assets a JOIN changed n ON n.id=a.node_id WHERE a.current;
+FROM runtime_assets a JOIN changed n ON n.id=a.node_id WHERE a.current
+RETURNING environment_id::text;
+
+-- name: ObservedStopScopes :many
+SELECT e.id, e.revision, o.id AS operation_id
+FROM environments e JOIN operations o ON o.id=e.operation_id AND o.environment_id=e.id
+WHERE e.id=ANY($1::text[]) AND o.kind='stop' AND e.revision=o.expected_revision
+ORDER BY e.id;
 
 -- name: ListRuntimeAssetStates :many
 SELECT a.environment_id,a.asset_id,a.instance_id,a.node_id,a.current,a.observed_at,COALESCE(a.execution->>'storagePoolId','')::text AS storage_pool_id,

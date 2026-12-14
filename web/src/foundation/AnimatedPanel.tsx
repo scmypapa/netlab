@@ -16,9 +16,13 @@ export function AnimatedPanel({
   label: string;
 }) {
   const present = useIsPresent();
-  const stacked = useMediaQuery("(max-width: 760px)");
+  const stacked = useMediaQuery("(max-width: 760px)", false, {
+    getInitialValueInEffect: false,
+  });
   const dimension = stacked ? "height" : "width";
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion(false, {
+    getInitialValueInEffect: false,
+  });
   const transition = {
     duration: reducedMotion
       ? 0
@@ -30,7 +34,7 @@ export function AnimatedPanel({
   return (
     <motion.div
       className={styles.slot}
-      initial={{ opacity: 0, [dimension]: 0 }}
+      initial={reducedMotion ? false : { opacity: 0, [dimension]: 0 }}
       animate={{ opacity: 1, width: stacked ? "100%" : "auto", height: "auto" }}
       exit={{ opacity: 0, [dimension]: 0 }}
       transition={{
@@ -40,9 +44,9 @@ export function AnimatedPanel({
     >
       <motion.div
         className={styles.spacing}
-        initial={{ x: 8 }}
+        initial={reducedMotion ? false : { x: 8 }}
         animate={{ x: 0 }}
-        exit={{ x: 8 }}
+        exit={{ x: reducedMotion ? 0 : 8 }}
         transition={transition}
       >
         <aside

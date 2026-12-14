@@ -5,6 +5,7 @@ import type { EnvironmentSpec, Operation } from "../../api/client";
 import { actionLabels, dateTime } from "../../foundation/format";
 import { Status } from "../../foundation/Status";
 import { LoadMore, type CursorPagination } from "../../foundation/LoadMore";
+import { StopInspection, type StopReview } from "./StopInspection";
 import styles from "./TaskTray.module.css";
 
 const phaseLabels: Record<string, string> = {
@@ -55,13 +56,17 @@ export function TaskTray({
   opened,
   onClose,
   canRetry,
+  stop,
+  scopedStop,
 }: {
   operations: Operation[];
   spec: EnvironmentSpec;
   operation?: Operation;
   pagination: CursorPagination;
   retrying: boolean;
-  onRetry: (id: string) => void;
+  stop?: StopReview;
+  scopedStop: boolean;
+  onRetry: (id: string, targets?: string[]) => void;
   opened: boolean;
   onClose: () => void;
   canRetry: boolean;
@@ -72,13 +77,17 @@ export function TaskTray({
     : operations;
   const latest = recent[0];
   const shown = recent.find((item) => item.id === selected) ?? latest;
+  const review = shown?.id === stop?.evidence.operationId ? stop : undefined;
   const assetNames = new Map(
     spec.assets.map((asset) => [asset.id, asset.name]),
   );
   return (
     <Drawer
       opened={opened}
-      onClose={onClose}
+      onClose={() => {
+        setSelected(undefined);
+        onClose();
+      }}
       title="运行任务"
       position="right"
       size={420}
@@ -100,24 +109,39 @@ export function TaskTray({
           <LoadMore list={pagination} />
           {shown && (
             <div className={styles.detail}>
+              {review && (
+                <StopInspection
+                  review={review}
+                  names={assetNames}
+                  canRetry={canRetry}
+                  retrying={retrying}
+                  onRetry={onRetry}
+                />
+              )}
               <div className={styles.detailHeading}>
-                <strong>{actionLabels[shown.kind] ?? shown.kind}</strong>
+                <strong>
+                  {review
+                    ? "上次任务"
+                    : (actionLabels[shown.kind] ?? shown.kind)}
+                </strong>
                 <Status value={shown.state} />
-                {shown.retryable && canRetry && (
-                  <Button
-                    variant="default"
-                    size="compact-xs"
-                    leftSection={<RotateCcw size={13} />}
-                    loading={retrying}
-                    onClick={() => onRetry(shown.id)}
-                  >
-                    重试
-                  </Button>
-                )}
+                {shown.retryable &&
+                  canRetry &&
+                  !(scopedStop && shown.kind === "stop") && (
+                    <Button
+                      variant="default"
+                      size="compact-xs"
+                      leftSection={<RotateCcw size={13} />}
+                      loading={retrying}
+                      onClick={() => onRetry(shown.id)}
+                    >
+                      重试
+                    </Button>
+                  )}
               </div>
               <div className={styles.phase}>
                 <span>{phaseLabels[shown.phase] ?? shown.phase}</span>
-                {shown.total > 0 && (
+                {!review && shown.total > 0 && (
                   <span>
                     {shown.completed} / {shown.total}
                   </span>
@@ -128,7 +152,7 @@ export function TaskTray({
                   {shown.error}
                 </div>
               )}
-              {shown.total > 0 && (
+              {!review && shown.total > 0 && (
                 <div
                   className={styles.completion}
                   data-state={shown.state}

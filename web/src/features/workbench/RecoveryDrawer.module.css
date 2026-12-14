@@ -1,9 +1,10 @@
 .body {
   display: grid;
-  gap: 16px;
+  gap: 0;
 }
 .toolbar {
   display: flex;
+  margin-top: 16px;
   justify-content: flex-end;
   align-items: center;
   gap: 12px;
@@ -13,7 +14,7 @@
   align-items: flex-start;
   gap: 14px;
   padding-block: 14px;
-  border-bottom: 1px solid var(--line);
+  position: relative;
 }
 .icon {
   display: grid;
@@ -21,7 +22,9 @@
   flex-shrink: 0;
   width: 34px;
   height: 34px;
-  border-radius: 5px;
+  border-radius: 9px;
+  position: relative;
+  z-index: 1;
   background: var(--surface-hover);
   color: var(--muted);
 }
@@ -37,7 +40,7 @@
 }
 .heading h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   overflow-wrap: anywhere;
 }
 .metadata {
@@ -55,9 +58,48 @@
 }
 @media (max-width: 500px) {
   .icon {
-    display: none;
+    width: 28px;
+    height: 28px;
   }
   .toolbar {
     align-items: flex-start;
+  }
+}
+
+.body[data-section="points"] .point:has(+ .point)::after {
+  position: absolute;
+  content: "";
+  top: 30px;
+  bottom: -30px;
+  left: 16px;
+  width: 2px;
+  background: var(--line);
+}
+.body[data-section="points"] .icon {
+  border-radius: 50%;
+}
+.point[data-ready="true"] .icon {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.point[data-failed="true"] .icon {
+  color: var(--negative);
+  background: var(--negative-soft);
+}
+.body[data-section="backups"] .point + .point {
+  border-top: 1px solid var(--line);
+}
+.point .content {
+  padding-block: 4px;
+}
+.body > div:first-child {
+  margin-bottom: 8px;
+}
+@media (max-width: 500px) {
+  .body[data-section="points"] .point:has(+ .point)::after {
+    left: 13px;
+  }
+  .point {
+    gap: 10px;
   }
 }

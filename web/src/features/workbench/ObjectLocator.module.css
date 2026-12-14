@@ -54,3 +54,43 @@
   color: var(--muted);
   font: 11px var(--font-mono);
 }
+
+.trigger {
+  margin-left: auto;
+  color: var(--muted);
+  height: 36px;
+  min-width: 168px;
+  border-color: var(--line);
+  background-color: var(--canvas);
+  font-weight: 450;
+  font-size: 14px;
+  border-radius: 7px;
+}
+.trigger kbd {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 500 12px var(--font-ui);
+  padding: 3px 6px;
+}
+@media (max-width: 1380px) {
+  .trigger {
+    min-width: 142px;
+  }
+  .trigger kbd {
+    display: none;
+  }
+}
+@media (max-width: 1280px) {
+  .trigger {
+    min-width: 36px;
+    width: 36px;
+    padding: 0;
+  }
+  .trigger :global(.mantine-Button-label) {
+    display: none;
+  }
+  .trigger :global(.mantine-Button-section) {
+    margin: 0;
+  }
+}

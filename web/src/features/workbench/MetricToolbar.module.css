@@ -1,0 +1,63 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  min-width: 0;
+  color: var(--muted);
+}
+.heading strong {
+  color: var(--text);
+  font: 600 16px/24px var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.heading button {
+  flex-shrink: 0;
+}
+.heading :global(.lucide-gauge) {
+  color: var(--accent);
+}
+.range {
+  min-width: 0;
+}
+.range :global(.mantine-SegmentedControl-label) {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+@container telemetry (max-width:780px) {
+  .toolbar {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .heading {
+    flex: 1;
+    gap: 4px;
+  }
+  .range {
+    order: 1;
+    flex: 1 1 100%;
+  }
+  .range :global(.mantine-SegmentedControl-label) {
+    padding: 6px 2px;
+    font-size: 12px;
+  }
+}
+@container telemetry (max-width:320px) {
+  .range {
+    flex-wrap: wrap;
+  }
+  .range :global(.mantine-SegmentedControl-control) {
+    flex-basis: 30%;
+  }
+}

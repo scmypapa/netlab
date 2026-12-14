@@ -762,14 +762,20 @@ type ChangePassword struct {
 
 // ChangePreview defines model for ChangePreview.
 type ChangePreview struct {
-	Changes  []ChangeItem `json:"changes"`
-	Revision int          `json:"revision"`
+	Changes []ChangeItem `json:"changes"`
+
+	// ImpactId Opaque review token for deployed address-only changes with stable interfaces. Echo it on confirmation.
+	ImpactId *string `json:"impactId,omitempty"`
+	Revision int     `json:"revision"`
 }
 
 // ChangeRequest defines model for ChangeRequest.
 type ChangeRequest struct {
-	Apply            bool            `json:"apply"`
-	ClientRequestId  *string         `json:"clientRequestId,omitempty"`
+	Apply           bool    `json:"apply"`
+	ClientRequestId *string `json:"clientRequestId,omitempty"`
+
+	// ExpectedImpactId Optional precondition from the address-only preview. Does not authorize changes.
+	ExpectedImpactId *string         `json:"expectedImpactId,omitempty"`
 	ExpectedRevision int             `json:"expectedRevision"`
 	Spec             EnvironmentSpec `json:"spec"`
 }
@@ -975,7 +981,10 @@ type EnvironmentState struct {
 	Operation *Operation   `json:"operation,omitempty"`
 	Revision  int          `json:"revision"`
 	Status    string       `json:"status"`
-	UpdatedAt time.Time    `json:"updatedAt"`
+
+	// StopProgress Current evidence for the visible targets of this ordinary stop. Historical operation results are unchanged.
+	StopProgress *StopProgress `json:"stopProgress,omitempty"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
 }
 
 // EnvironmentStatus defines model for EnvironmentStatus.
@@ -1976,6 +1985,21 @@ type ServiceNetwork struct {
 // ServiceProtocol defines model for ServiceProtocol.
 type ServiceProtocol string
 
+// StopProgress Current evidence for the visible targets of this ordinary stop. Historical operation results are unchanged.
+type StopProgress struct {
+	ConfirmedAssetIds []string `json:"confirmedAssetIds"`
+	OperationId       string   `json:"operationId"`
+	PendingAssetIds   []string `json:"pendingAssetIds"`
+
+	// RetryAssetIds Pending assets eligible for a user-requested retry. Rechecked before ordinary shutdown, never forced.
+	RetryAssetIds []string `json:"retryAssetIds"`
+}
+
+// StopRetryRequest Optional precondition for a failed ordinary stop. A retry never expands beyond this set.
+type StopRetryRequest struct {
+	ExpectedAssetIds []string `json:"expectedAssetIds"`
+}
+
 // StorageDevice defines model for StorageDevice.
 type StorageDevice struct {
 	Available bool   `json:"available"`
@@ -2650,6 +2674,9 @@ type ConfigureNodeSchedulingJSONRequestBody = NodeScheduling
 
 // ConfigureNodeStorageJSONRequestBody defines body for ConfigureNodeStorage for application/json ContentType.
 type ConfigureNodeStorageJSONRequestBody = ConfigureNodeStorage
+
+// RetryOperationJSONRequestBody defines body for RetryOperation for application/json ContentType.
+type RetryOperationJSONRequestBody = StopRetryRequest
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUser
