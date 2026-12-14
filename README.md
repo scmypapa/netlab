@@ -60,6 +60,8 @@ Netlab 采用 **Controller（控制面）** + **Node（执行节点）** 分布�
 
 ### 1. 虚拟化与容器
 
+* **设备视图**：在拓扑画布中切换平面与 3D 视图，聚焦查看虚拟机和容器。
+* **关停进度**：按实例展示停止状态，重试时仅处理已确认仍在运行或暂停的实例。
 * **虚拟机（QEMU/KVM）**：支持 BIOS、UEFI、Secure Boot；支持 vTPM、独立 NVRAM、CPU 拓扑、来宾 NUMA、cloud-init / Cloudbase-Init 初始化，以及首次启动时通过 QEMU Guest Agent 写入初始化文件。
 * **容器（containerd + runc）**：支持标准 OCI/Docker 镜像、持久化卷、CPU 与内存限额（cgroups）以及重启策略；CPU 支持 0.01 核粒度，镜像声明的数据卷纳入资产配置与容量调度。停止时先发送镜像停止信号，等待 10 秒，超时后终止剩余进程。
 * **模板兼容**：支持 `qcow2`、`raw`、`vmdk`、`ova`、`ovf`、`iso`、`oci/docker` 镜像，支持把配好的 VM 直接固化为新模板。
@@ -68,6 +70,7 @@ Netlab 采用 **Controller（控制面）** + **Node（执行节点）** 分布�
 ### 2. 软件定义网络（SDN）与链路模拟
 
 * 多网段、多网卡、同节点/跨节点同网段打通。
+* 支持按网卡修改 IP 地址，提交前可预览受影响的资产、停机范围和系统盘变更。
 * 原生逻辑路由器与静态路由，支持多级路由、独立路由域及同一环境内的重复 CIDR；VPN、终端与服务开放按网段区分目标。
 * 独立网段之间允许 IP/MAC 完全重叠而不产生冲突。
 * 支持接入已有物理 LAN 与 VLAN，保留已有网关并管理 Netlab 资产的地址。
@@ -124,7 +127,7 @@ Netlab 采用 **Controller（控制面）** + **Node（执行节点）** 分布�
 ```bash
 # 获取发布包并解压
 curl -fL -o netlab_linux_amd64.tar.gz \
-  https://github.com/scmypapa/netlab/releases/download/v1.2.4/netlab_linux_amd64.tar.gz
+  https://github.com/scmypapa/netlab/releases/download/v1.3.0/netlab_linux_amd64.tar.gz
 mkdir netlab-release && tar -xzf netlab_linux_amd64.tar.gz -C netlab-release
 
 # 运行自动化安装脚本
