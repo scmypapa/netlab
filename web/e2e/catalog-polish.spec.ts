@@ -362,6 +362,7 @@ test("单一全局导航跨桌面手机与缩放，保留当前页、焦点及�
   await expect(active).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(compact).toBeVisible();
   await header(page, "访问管理");
   await expect(rail).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "访问管理" })).toBeVisible();

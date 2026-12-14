@@ -503,7 +503,7 @@ test("交换机名称在保存与重新编辑后保留，网卡和路由身份�
   await page.getByRole("button", { name: "调整环境", exact: true }).click();
   await page
     .locator(".react-flow__node-network")
-    .filter({ hasText: "交换机5" })
+    .getByText("交换机5", { exact: true })
     .click();
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "编辑交换机" });

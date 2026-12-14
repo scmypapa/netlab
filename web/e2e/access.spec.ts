@@ -284,11 +284,11 @@ test("environment sharing applies a role to selected assets without file access"
   await drawer.getByRole("textbox", { name: "授权资产", exact: true }).click();
   await page.getByRole("option", { name: "Web 服务", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 900 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    )
+    .toBeLessThanOrEqual(0);
   await drawer.getByRole("button", { name: "保存授权", exact: true }).click();
   expect(
     calls.find((call) => call.path.endsWith("/grants") && call.method === "PUT")
