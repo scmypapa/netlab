@@ -40,7 +40,7 @@
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 10px 28px 10px 12px;
+  padding: 5px 41px 5px 12px;
 }
 .glyph {
   width: 56px;
@@ -72,6 +72,8 @@
   position: absolute;
   right: 13px;
   top: 14px;
+  width: 16px;
+  height: 16px;
   color: var(--muted);
   display: flex;
 }

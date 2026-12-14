@@ -1,5 +1,7 @@
 import type { Edge } from "@xyflow/react";
+import { useReducedMotion } from "@mantine/hooks";
 import { RotateCcw, RotateCw } from "lucide-react";
+import { animate } from "motion/react";
 import {
   useEffect,
   useLayoutEffect,
@@ -11,6 +13,7 @@ import {
   type SVGProps,
 } from "react";
 import { stateLabel } from "../../foundation/format";
+import { workspaceMotionDuration } from "../../foundation/AnimatedPanel";
 import { AssetModels, defaultCamera, modelRef } from "./AssetModels";
 import type { TopologyNode } from "./topology";
 import type { DiagramLinks } from "./TopologyCanvas";
@@ -65,6 +68,14 @@ export default function SpatialView({
   const [camera, setCamera] = useState(defaultCamera),
     [offset, setOffset] = useState({ x: 0, y: 0 });
   const [pointed, setPointed] = useState<string>();
+  const reduced = useReducedMotion();
+  const previous = useRef<{
+    offset: Point;
+    zoom: number;
+    camera: typeof camera;
+  } | null>(null);
+  const motion = useRef<{ stop(): void } | null>(null);
+  const moved = useRef(false);
   const drag = useRef<{
     pointer: number;
     start: Point;
@@ -110,27 +121,74 @@ export default function SpatialView({
     bounds.width / zoom,
     bounds.height / zoom,
   ].join(" ");
-  useEffect(() => {
+  function reset() {
+    previous.current = null;
+    motion.current?.stop();
     setCamera(defaultCamera);
     setOffset({ x: 0, y: 0 });
-  }, [home]);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  useEffect(() => {
-    if (!focusRequest) return;
+  }
+  useEffect(reset, [home]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      motion.current?.stop();
+    },
+    [],
+  );
+  function moveTo(point: Point, scale: number) {
+    motion.current?.stop();
+    motion.current = animate(0, 1, {
+      duration: reduced ? 0 : workspaceMotionDuration / 1000,
+      ease: "easeOut",
+      onUpdate: (t) => {
+        setOffset(
+          t === 1
+            ? point
+            : {
+                x: offset.x + (point.x - offset.x) * t,
+                y: offset.y + (point.y - offset.y) * t,
+              },
+        );
+        onZoom(t === 1 ? scale : zoom + (scale - zoom) * t);
+      },
+    });
+  }
+  function locate(id: string) {
     const item =
-      scene.devices.find((n) => n.node.id === focusRequest.id)?.point ??
-      scene.tiles.find((n) => n.node.id === focusRequest.id)?.center;
-    if (item) {
-      setOffset({ x: item.x - center.x, y: item.y - center.y });
-      onZoom(Math.max(1.25, zoom));
-    }
+      scene.devices.find((n) => n.node.id === id)?.point ??
+      scene.tiles.find((n) => n.node.id === id)?.center;
+    if (!item) return;
+    const initial = (previous.current ??= { offset, zoom, camera });
+    moveTo(
+      { x: item.x - center.x, y: item.y - center.y },
+      Math.min(24, Math.max(zoom, initial.zoom * 1.2)),
+    );
+  }
+  function pick(id: string) {
+    if (locked) return;
+    onSelect(id);
+    locate(id);
+  }
+  useEffect(() => {
+    if (focusRequest) locate(focusRequest.id);
   }, [focusRequest]);
   useEffect(() => {
     const node = svg.current;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      onZoom(clamp(zoom * Math.exp(-event.deltaY / 440), 0.4, 24));
+      motion.current?.stop();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+      const next = clamp(zoom * Math.exp(-delta / 440), 0.4, 24);
+      const matrix = node?.getScreenCTM();
+      if (matrix) {
+        const rect = node!.getBoundingClientRect();
+        const factor = (1 - zoom / next) / matrix.a;
+        setOffset((p) => ({
+          x: p.x + (event.clientX - rect.left - rect.width / 2) * factor,
+          y: p.y + (event.clientY - rect.top - rect.height / 2) * factor,
+        }));
+      }
+      onZoom(next);
     };
     node?.addEventListener("wheel", wheel, { passive: false });
     return () => node?.removeEventListener("wheel", wheel);
@@ -189,7 +247,7 @@ export default function SpatialView({
           cancelAnimationFrame(frame.current);
           drag.current = null;
           presentation.open(n.id, target);
-        } else onSelect(n.id);
+        } else pick(n.id);
       },
       n.id,
     );
@@ -221,24 +279,33 @@ export default function SpatialView({
               }));
             }
             if (e.key === "Home") {
-              setCamera(defaultCamera);
-              setOffset({ x: 0, y: 0 });
+              reset();
               onZoom(1);
             }
           }}
+          onClickCapture={(e) => {
+            if (moved.current && e.detail) e.stopPropagation();
+          }}
+          onClick={() => {
+            if (locked) return;
+            onSelect(undefined);
+            const saved = previous.current;
+            if (!saved) return;
+            previous.current = null;
+            setCamera(saved.camera);
+            moveTo(saved.offset, saved.zoom);
+          }}
           onPointerDown={(e) => {
-            if (
-              e.button !== 0 ||
-              (e.target as Element).closest('[role="button"]')
-            )
-              return;
-            e.currentTarget.setPointerCapture(e.pointerId);
+            if (e.button !== 0 && e.button !== 1) return;
+            if (e.button === 1) e.preventDefault();
+            moved.current = false;
+            motion.current?.stop();
             drag.current = {
               pointer: e.pointerId,
               start: { x: e.clientX, y: e.clientY },
               turn: camera,
               origin: offset,
-              pan: e.shiftKey,
+              pan: e.button === 0,
               scale: 1 / (e.currentTarget.getScreenCTM()?.a || 1),
             };
           }}
@@ -247,6 +314,11 @@ export default function SpatialView({
             if (!action || action.pointer !== e.pointerId) return;
             const dx = e.clientX - action.start.x,
               dy = e.clientY - action.start.y;
+            if (!moved.current) {
+              if (Math.hypot(dx, dy) < 4) return;
+              moved.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }
             cancelAnimationFrame(frame.current);
             frame.current = requestAnimationFrame(() => {
               if (action.pan)
@@ -261,7 +333,13 @@ export default function SpatialView({
                 });
             });
           }}
-          onLostPointerCapture={() => {
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+          onPointerLeave={() => {
             drag.current = null;
           }}
         >
@@ -288,7 +366,7 @@ export default function SpatialView({
                   ? control(
                       node.id,
                       "选择网段 " + node.data.label,
-                      () => onSelect(node.id),
+                      () => pick(node.id),
                       node.id,
                     )
                   : {})}
@@ -430,8 +508,9 @@ export default function SpatialView({
                 className={styles.name}
                 data-active={active}
                 data-related={related}
-                onClick={() => {
-                  if (!locked) onSelect(node.id);
+                onClick={(e) => {
+                  e.stopPropagation();
+                  pick(node.id);
                 }}
                 onMouseEnter={() => setPointed(node.id)}
                 onMouseLeave={() => setPointed(undefined)}
@@ -479,8 +558,9 @@ export default function SpatialView({
               key={node.id}
               className={styles.caption}
               style={paint(colors.get(node.id))}
-              onClick={() => {
-                if (!locked) onSelect(node.id);
+              onClick={(e) => {
+                e.stopPropagation();
+                pick(node.id);
               }}
             >
               <text
