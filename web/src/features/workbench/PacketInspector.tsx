@@ -1,4 +1,3 @@
-import { Modal, SegmentedControl } from "@mantine/core";
 import { useState } from "react";
 import type { Schema } from "../../api/client";
 import { ErrorMessage } from "../../foundation/Feedback";
@@ -6,9 +5,7 @@ import { dateTime } from "../../foundation/format";
 import { PacketBytes, PacketProtocols, type Field } from "./PacketWorkspace";
 import styles from "./TrafficWorkspace.module.css";
 
-export function PacketDetailDialog({
-  opened,
-  onClose,
+export function PacketInspector({
   detail,
   loading,
   error,
@@ -16,8 +13,6 @@ export function PacketDetailDialog({
   alert,
   interfaceName,
 }: {
-  opened: boolean;
-  onClose: () => void;
   detail?: Schema<"CapturePacketDetail">;
   loading: boolean;
   error: Error | null;
@@ -26,21 +21,8 @@ export function PacketDetailDialog({
   interfaceName?: string;
 }) {
   const [field, setField] = useState<Field>();
-  const [view, setView] = useState("protocol");
   return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      title={detail ? `报文 #${detail.packet.number}` : "报文详情"}
-      size="min(1200px, 96vw)"
-      closeButtonProps={{ "aria-label": "关闭报文详情" }}
-      portalProps={{
-        target:
-          document.fullscreenElement instanceof HTMLElement
-            ? document.fullscreenElement
-            : undefined,
-      }}
-    >
+    <div className={styles.inspector}>
       <ErrorMessage error={error} />
       {detail && (
         <div className={styles.packetSummary}>
@@ -55,19 +37,8 @@ export function PacketDetailDialog({
           <span>{interfaceName}</span>
         </div>
       )}
-      <div className={styles.detailTabs}>
-        <SegmentedControl
-          aria-label="报文详情内容"
-          value={view}
-          onChange={setView}
-          data={[
-            { value: "protocol", label: "协议层" },
-            { value: "bytes", label: "原始字节" },
-          ]}
-        />
-      </div>
-      <div className={styles.detailGrid} data-view={view}>
-        <section className={styles.protocolPane}>
+      <div className={styles.detailGrid}>
+        <section>
           <header className={styles.paneHeading}>
             <strong>协议层</strong>
           </header>
@@ -80,7 +51,7 @@ export function PacketDetailDialog({
             alert={alert}
           />
         </section>
-        <section className={styles.bytesPane}>
+        <section>
           <header className={styles.paneHeading}>
             <strong>原始字节</strong>
             {field && (
@@ -92,6 +63,6 @@ export function PacketDetailDialog({
           <PacketBytes detail={detail} field={field} onSelect={setField} />
         </section>
       </div>
-    </Modal>
+    </div>
   );
 }

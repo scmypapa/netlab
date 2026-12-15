@@ -1,138 +1,210 @@
 import type { Environment, Schema } from "../../api/client";
-import type {
-  EndpointKind,
-  TrafficSelection,
-  TrafficLink,
-} from "./TrafficGraph";
 import { networkContains as contains } from "./networking";
+
+export type TrafficSelection =
+  { asset: string } | { source: string; destination: string };
+export type TrafficLink = {
+  source: string;
+  target: string;
+  sourceName: string;
+  targetName: string;
+  sourceNetworkId?: string;
+  targetNetworkId?: string;
+  value: number;
+  rate?: number;
+  severity?: number;
+  alert?: Schema<"SecurityAlert">;
+  sourceAddress?: string;
+  targetAddress?: string;
+  protocol?: string;
+  networkId?: string;
+  lastSeen: string;
+  key: string;
+};
+export const riskLevels = [
+  { value: "high", label: "高风险", color: "var(--negative)" },
+  { value: "medium", label: "中风险", color: "var(--warning)" },
+  { value: "low", label: "低风险", color: "var(--accent)" },
+] as const;
+export const riskLevel = (severity: number) =>
+  riskLevels[severity === 1 ? 0 : severity === 2 ? 1 : 2];
 
 type Spec = Environment["spec"];
 type Conversation = Pick<
   Schema<"CaptureFlow">,
-  "source" | "destination" | "sourceAssetId" | "destinationAssetId"
-> & { networkId?: string };
-const matchesAddress = (value: string, address: string) =>
-  Boolean(value) && value.split("/")[0].toLowerCase() === address.toLowerCase();
+  | "source"
+  | "destination"
+  | "sourceAssetId"
+  | "destinationAssetId"
+  | "networkId"
+>;
+type Endpoint = {
+  id: string;
+  name: string;
+  networkId?: string;
+};
+const plain = (s: string) => s.split("/")[0].toLowerCase();
 
-export function describeEndpoint(
-  spec: Spec,
-  item: Conversation,
-  side: "source" | "destination",
-) {
-  const address = item[side],
-    assetId = item[`${side}AssetId`];
-  const candidates = spec.assets.filter((asset) =>
-    asset.interfaces.some(
-      (iface) =>
-        (!item.networkId || iface.networkId === item.networkId) &&
-        (matchesAddress(iface.mac, address) ||
-          matchesAddress(iface.address, address)),
-    ),
-  );
-  const asset =
-    spec.assets.find((asset) => asset.id === assetId) ??
-    (candidates.length === 1 ? candidates[0] : undefined);
-  if (asset) {
-    const interfaces = asset.interfaces.filter(
-      (iface) =>
-        matchesAddress(iface.address, address) ||
-        matchesAddress(iface.mac, address),
+// Index both scoped and unscoped addresses. Duplicate addresses without an
+// identifying network must never select an arbitrary guest.
+export function trafficEndpoints(spec: Spec) {
+  const addresses = new Map<string, Endpoint | null>();
+  const byAsset = new Map(spec.assets.map((a) => [a.id, a]));
+  const networks = new Map(spec.networks.map((n) => [n.id, n]));
+  function add(
+    id: string,
+    name: string,
+    networkId: string,
+    address: string,
+    mac?: string,
+  ) {
+    const entry = { id, name, networkId };
+    for (const raw of [address, mac]) {
+      if (!raw) continue;
+      const value = plain(raw);
+      for (const key of [value, networkId + "/" + value])
+        addresses.set(key, addresses.has(key) ? null : entry);
+    }
+  }
+  for (const asset of spec.assets)
+    for (const nic of asset.interfaces)
+      add(asset.id, asset.name, nic.networkId, nic.address, nic.mac);
+  for (const router of spec.routers ?? [])
+    for (const nic of router.interfaces)
+      add(router.id, router.name, nic.networkId, nic.address);
+  for (const net of spec.networks)
+    for (const device of net.devices ?? [])
+      add(device.id, device.name, net.id, device.address, device.mac);
+  const inferred = new Map<string, Spec["networks"][number] | undefined>();
+  function known(item: Conversation, side: "source" | "destination") {
+    const address = plain(item[side]);
+    const id = item[`${side}AssetId`];
+    const asset = id ? byAsset.get(id) : undefined;
+    const match = addresses.get(
+      (item.networkId ? item.networkId + "/" : "") + address,
     );
+    if (!asset || match?.id === id) return match;
+    const nic =
+      asset.interfaces.find(
+        (n) => plain(n.address) === address || plain(n.mac ?? "") === address,
+      ) ??
+      asset.interfaces.find((n) => n.networkId === item.networkId) ??
+      (asset.interfaces.length === 1 ? asset.interfaces[0] : undefined);
     return {
       id: asset.id,
       name: asset.name,
-      kind: "asset" as EndpointKind,
-      networkId:
-        asset.interfaces.find((iface) => iface.networkId === item.networkId)
-          ?.networkId ??
-        (interfaces.length === 1 ? interfaces[0].networkId : undefined),
+      networkId: nic?.networkId,
     };
   }
-  const peerId =
-    side === "source" ? item.destinationAssetId : item.sourceAssetId;
-  const peer =
-    !item.networkId && peerId
-      ? spec.assets.find((asset) => asset.id === peerId)
-      : undefined;
-  const peerAddress = side === "source" ? item.destination : item.source;
-  const peerInterfaces = peer?.interfaces.filter(
-    (iface) =>
-      (!item.networkId || iface.networkId === item.networkId) &&
-      (matchesAddress(iface.address, peerAddress) ||
-        matchesAddress(iface.mac, peerAddress)),
-  );
-  const peerInterface =
-    peerInterfaces?.length === 1 ? peerInterfaces[0] : undefined;
-  const inferredNetwork = () => {
-    const containing = spec.networks.filter((network) =>
-      contains(network.cidr, address),
-    );
-    return containing.length === 1 ? containing[0] : undefined;
-  };
-  const network =
-    spec.networks.find((network) => network.id === item.networkId) ??
-    spec.networks.find((network) => network.id === peerInterface?.networkId) ??
-    inferredNetwork();
-  const routers =
-    spec.routers?.filter((router) =>
-      router.interfaces.some(
-        (iface) =>
-          (!network || iface.networkId === network.id) &&
-          matchesAddress(iface.address, address),
-      ),
-    ) ?? [];
-  if (routers.length === 1)
-    return {
-      id: routers[0].id,
-      name: routers[0].name,
-      kind: "router" as EndpointKind,
-      networkId: routers[0].interfaces.find(
-        (iface) =>
-          (!network || iface.networkId === network.id) &&
-          matchesAddress(iface.address, address),
-      )!.networkId,
-    };
-  const devices = spec.networks.flatMap((network) =>
-    (network.devices ?? []).filter(
-      (device) =>
-        (!item.networkId || network.id === item.networkId) &&
-        (matchesAddress(device.address, address) ||
-          matchesAddress(device.mac, address)),
-    ),
-  );
-  if (devices.length === 1)
-    return {
-      id: devices[0].id,
-      name: devices[0].name,
-      kind: "device" as EndpointKind,
-      networkId: spec.networks.find((network) =>
-        network.devices?.some((device) => device.id === devices[0].id),
-      )!.id,
-    };
-  return network
-    ? {
-        id: network.id,
-        name: network.name,
-        kind: "network" as EndpointKind,
-        networkId: network.id,
+  return (
+    item: Conversation,
+    side: "source" | "destination",
+  ): Endpoint | undefined => {
+    const endpoint = known(item, side);
+    if (endpoint) return endpoint;
+    const address = plain(item[side]);
+    if (!item.networkId && addresses.get(address) === null) return;
+    const networkId =
+      item.networkId ||
+      known(item, side === "source" ? "destination" : "source")?.networkId;
+    if (!networkId && !inferred.has(address)) {
+      const candidates = spec.networks.filter((n) => contains(n.cidr, address));
+      inferred.set(
+        address,
+        candidates.length === 1 ? candidates[0] : undefined,
+      );
+    }
+    const net = networkId ? networks.get(networkId) : inferred.get(address);
+    if (!net) return;
+    return (
+      addresses.get(net.id + "/" + address) ?? {
+        id: net.id,
+        name: net.name,
+        networkId: net.id,
       }
-    : undefined;
+    );
+  };
 }
-
-export function selectionMatches(
-  spec: Spec,
-  selection: TrafficSelection | undefined,
-  item: Conversation,
+export function trafficLink(
+  resolve: ReturnType<typeof trafficEndpoints>,
+  item: Conversation & { protocol: string },
+  lastSeen: string,
+  alert?: Schema<"SecurityAlert">,
+): TrafficLink | undefined {
+  const from: Endpoint | undefined =
+    resolve(item, "source") ??
+    (alert
+      ? {
+          id: "",
+          name: alert.sourceAssetName || "未定位来源",
+        }
+      : undefined);
+  const to: Endpoint | undefined =
+    resolve(item, "destination") ??
+    (alert
+      ? {
+          id: "",
+          name: alert.destinationAssetName || "未定位目标",
+        }
+      : undefined);
+  if (!from || !to || (!alert && from.id === to.id)) return;
+  const networkId =
+    item.networkId ||
+    (from.networkId === to.networkId ? from.networkId : undefined);
+  return {
+    source: from.id,
+    target: to.id,
+    sourceName: from.name,
+    targetName: to.name,
+    sourceNetworkId: from.networkId,
+    targetNetworkId: to.networkId,
+    networkId,
+    sourceAddress: item.source,
+    targetAddress: item.destination,
+    protocol: item.protocol,
+    key: alert
+      ? "alert/" + alert.id
+      : [
+          from.id,
+          to.id,
+          from.networkId,
+          to.networkId,
+          networkId,
+          item.protocol,
+        ].join("/"),
+    value: 0,
+    lastSeen,
+    alert,
+    severity: alert?.severity,
+  };
+}
+export function buildTrafficLinks(
+  resolve: ReturnType<typeof trafficEndpoints>,
+  flows: Schema<"CaptureFlow">[],
+  packets?: Schema<"CapturePacket">[],
 ) {
-  if (!selection) return true;
-  const source = describeEndpoint(spec, item, "source")?.id,
-    destination = describeEndpoint(spec, item, "destination")?.id;
-  return "asset" in selection
-    ? [source, destination].includes(selection.asset)
-    : (source === selection.source && destination === selection.destination) ||
-        (source === selection.destination && destination === selection.source);
+  const grouped = new Map<string, TrafficLink>();
+  for (const item of packets ?? flows) {
+    const bytes = "length" in item ? item.length : item.bytes;
+    if (bytes <= 0) continue;
+    const link = trafficLink(
+      resolve,
+      item,
+      "time" in item ? item.time : item.lastSeen,
+    );
+    if (!link) continue;
+    const row = grouped.get(link.key) ?? link;
+    row.value += bytes;
+    if ("bytesPerSecond" in item)
+      row.rate = (row.rate ?? 0) + item.bytesPerSecond;
+    if (row !== link && Date.parse(row.lastSeen) < Date.parse(link.lastSeen))
+      row.lastSeen = link.lastSeen;
+    if (row.sourceAddress !== link.sourceAddress) row.sourceAddress = undefined;
+    if (row.targetAddress !== link.targetAddress) row.targetAddress = undefined;
+    grouped.set(link.key, row);
+  }
+  return [...grouped.values()].sort((a, b) => b.value - a.value);
 }
-
 export function addressFilter(address: string) {
   if (/^(?:[\da-f]{2}:){5}[\da-f]{2}$/i.test(address))
     return `eth.addr == ${address}`;
@@ -291,146 +363,6 @@ export function packetAlerts(
   });
 }
 
-const pairKey = (source: string, target: string) =>
-  JSON.stringify([source, target].sort());
-export function buildTrafficLinks(
-  spec: Spec,
-  flows: Schema<"CaptureFlow">[],
-  alerts: Schema<"SecurityAlert">[],
-  packets?: Schema<"CapturePacket">[],
-  riskOnly = false,
-): TrafficLink[] {
-  const detected = new Map<
-    string,
-    {
-      source: NonNullable<ReturnType<typeof describeEndpoint>>;
-      target: NonNullable<ReturnType<typeof describeEndpoint>>;
-      severity: number;
-      count: number;
-    }
-  >();
-  for (const alert of alerts) {
-    const source = describeEndpoint(spec, alert, "source"),
-      target = describeEndpoint(spec, alert, "destination");
-    if (!source || !target || source.id === target.id) continue;
-    const key = pairKey(source.id, target.id),
-      previous = detected.get(key);
-    if (previous) {
-      previous.severity = Math.min(previous.severity, alert.severity);
-      previous.count += alert.count;
-    } else
-      detected.set(key, {
-        source,
-        target,
-        severity: alert.severity,
-        count: alert.count,
-      });
-  }
-  const make = (item: Conversation, value: number, rate?: number) => {
-    const source = describeEndpoint(spec, item, "source"),
-      target = describeEndpoint(spec, item, "destination");
-    if (!source || !target || source.id === target.id || value <= 0) return [];
-    return [
-      {
-        source: source.id,
-        target: target.id,
-        sourceName: source.name,
-        targetName: target.name,
-        sourceKind: source.kind,
-        targetKind: target.kind,
-        sourceNetworkId: source.networkId,
-        targetNetworkId: target.networkId,
-        value,
-        rate,
-        severity: detected.get(pairKey(source.id, target.id))?.severity,
-      },
-    ];
-  };
-  const links: TrafficLink[] = packets
-    ? packets.flatMap((packet) =>
-        make(
-          {
-            ...packet,
-          },
-          packet.length,
-        ),
-      )
-    : flows.flatMap((flow) => make(flow, flow.bytes, flow.bytesPerSecond));
-  for (const { source, target, severity, count } of detected.values())
-    links.push({
-      source: source.id,
-      target: target.id,
-      sourceName: source.name,
-      targetName: target.name,
-      sourceKind: source.kind,
-      targetKind: target.kind,
-      sourceNetworkId: source.networkId,
-      targetNetworkId: target.networkId,
-      value: 0,
-      alerts: count,
-      severity,
-    });
-  return riskOnly ? links.filter((link) => link.severity !== undefined) : links;
-}
-export function trafficTopology(spec: Spec, links: TrafficLink[]): Spec {
-  const ids = new Set(links.flatMap((link) => [link.source, link.target]));
-  const interfaces = new Map<string, Set<string>>();
-  for (const link of links)
-    for (const side of ["source", "target"] as const) {
-      const network = link[`${side}NetworkId`];
-      if (!network) continue;
-      const networks = interfaces.get(link[side]) ?? new Set<string>();
-      networks.add(network);
-      interfaces.set(link[side], networks);
-    }
-  const networks = new Set([...interfaces.values()].flatMap((set) => [...set]));
-  return {
-    networks: spec.networks
-      .filter((network) => ids.has(network.id) || networks.has(network.id))
-      .map((network) => ({
-        ...network,
-        devices: network.devices?.filter((device) => ids.has(device.id)),
-      })),
-    routers: spec.routers
-      ?.filter((router) => ids.has(router.id))
-      .map((router) => ({
-        ...router,
-        interfaces: router.interfaces.filter((iface) =>
-          networks.has(iface.networkId),
-        ),
-      })),
-    assets: spec.assets
-      .filter((asset) => ids.has(asset.id))
-      .map((asset) => ({
-        ...asset,
-        interfaces: asset.interfaces.filter((iface) =>
-          interfaces.get(asset.id)?.has(iface.networkId),
-        ),
-      })),
-  };
-}
-
-export function selectionLabel(
-  spec: Spec,
-  selection: TrafficSelection | undefined,
-  links: TrafficLink[],
-) {
-  const name = (id: string) =>
-    spec.assets.find((asset) => asset.id === id)?.name ??
-    spec.networks.find((network) => network.id === id)?.name ??
-    spec.routers?.find((router) => router.id === id)?.name ??
-    spec.networks
-      .flatMap((network) => network.devices ?? [])
-      .find((device) => device.id === id)?.name ??
-    links.find((link) => link.source === id)?.sourceName ??
-    links.find((link) => link.target === id)?.targetName ??
-    id;
-  return selection
-    ? "asset" in selection
-      ? name(selection.asset)
-      : `${name(selection.source)} ↔ ${name(selection.destination)}`
-    : undefined;
-}
 export function alertFilter(alert: Schema<"SecurityAlert">) {
   const protocol = alert.protocol.toLowerCase(),
     portProtocol =

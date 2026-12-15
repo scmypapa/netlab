@@ -3,15 +3,13 @@ import type { Schema } from "../api/client";
 export type History = Schema<"MetricHistory">;
 export type Metric = Schema<"MetricSeries">["metric"];
 
-export function assetMetricSeries(
-  series: History["series"],
-): History["series"] {
+export function sumMetricSeries(series: History["series"]): History["series"] {
   const grouped = new Map<
     string,
     { series: History["series"][number]; points: Map<string, number> }
   >();
   for (const item of series) {
-    const key = `${item.assetId}:${item.metric}`;
+    const key = item.metric;
     let group = grouped.get(key);
     if (!group) {
       group = {

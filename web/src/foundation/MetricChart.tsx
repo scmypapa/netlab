@@ -7,8 +7,6 @@ import {
   AriaComponent,
   AxisPointerComponent,
   DataZoomInsideComponent,
-  DataZoomSliderComponent,
-  MarkLineComponent,
 } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -16,7 +14,6 @@ import { useEffect, useRef } from "react";
 import styles from "./MetricChart.module.css";
 import { clockTime } from "./format";
 import type { History, Metric } from "./metrics";
-import { assetMetricSeries } from "./metrics";
 
 echarts.use([
   LineChart,
@@ -26,8 +23,6 @@ echarts.use([
   AriaComponent,
   AxisPointerComponent,
   DataZoomInsideComponent,
-  DataZoomSliderComponent,
-  MarkLineComponent,
   CanvasRenderer,
 ]);
 export const metricTitles: Partial<Record<Metric, string>> = {
@@ -65,9 +60,7 @@ export function MetricChart({
   timeline = false,
   onTimeRange,
   timeWindow,
-  annotations,
   showLegend = true,
-  focusedAsset,
 }: {
   history: History;
   measures: Metric[];
@@ -80,9 +73,7 @@ export function MetricChart({
   timeline?: boolean;
   onTimeRange?: (start: string, end: string) => void;
   timeWindow?: { start: string; end: string };
-  annotations?: { time: string; label: string; color: string }[];
   showLegend?: boolean;
-  focusedAsset?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.EChartsType>(null);
@@ -92,20 +83,26 @@ export function MetricChart({
   useEffect(() => {
     const current = echarts.init(host.current!);
     chart.current = current;
+    let zoomEnd: number;
     current.on("datazoom", () => {
-      const option = current.getOption() as {
-        dataZoom?: { startValue?: number; endValue?: number }[];
-      };
-      const zoom = option.dataZoom?.[0];
-      if (zoom?.startValue !== undefined && zoom.endValue !== undefined)
-        rangeCallback.current?.(
-          new Date(zoom.startValue).toISOString(),
-          new Date(zoom.endValue).toISOString(),
-        );
+      if (!rangeCallback.current) return;
+      clearTimeout(zoomEnd);
+      zoomEnd = window.setTimeout(() => {
+        const option = current.getOption() as {
+          dataZoom?: { startValue?: number; endValue?: number }[];
+        };
+        const zoom = option.dataZoom?.[0];
+        if (zoom?.startValue !== undefined && zoom.endValue !== undefined)
+          rangeCallback.current?.(
+            new Date(zoom.startValue).toISOString(),
+            new Date(zoom.endValue).toISOString(),
+          );
+      }, 120);
     });
     const observer = new ResizeObserver(() => current.resize());
     observer.observe(host.current!);
     return () => {
+      clearTimeout(zoomEnd);
       observer.disconnect();
       current.dispose();
       chart.current = null;
@@ -118,7 +115,7 @@ export function MetricChart({
     const line = css.getPropertyValue("--line").trim();
     const text = css.getPropertyValue("--text").trim();
     const surface = css.getPropertyValue("--surface").trim();
-    const subtle = css.getPropertyValue("--surface-subtle").trim();
+
     const colorValue = (color: string) =>
       color.startsWith("var(")
         ? css.getPropertyValue(color.slice(4, -1)).trim()
@@ -127,38 +124,15 @@ export function MetricChart({
       colors ?? Array.from({ length: 6 }, (_, i) => `var(--chart-${i + 1})`)
     ).map(colorValue);
     const readings: string[] = [];
-    const plotted = timeline
-      ? assetMetricSeries(history.series)
-      : history.series;
-    const identities = [
-      ...names.keys(),
-      ...new Set(
-        plotted.map((item) =>
-          seriesBy === "asset"
-            ? item.assetId
-            : seriesBy === "node"
-              ? item.nodeId
-              : item.interfaceId,
-        ),
-      ),
-    ];
-    const series = plotted
-      .filter(
-        (item) =>
-          measures.includes(item.metric) &&
-          (!focusedAsset || item.assetId === focusedAsset),
-      )
+    const series = history.series
+      .filter((item) => measures.includes(item.metric))
       .map((item, index) => {
-        const identity =
-          seriesBy === "asset"
-            ? item.assetId
-            : seriesBy === "node"
-              ? item.nodeId
-              : item.interfaceId;
         const color =
           palette[
-            (timeline ? identities.indexOf(identity) : index) % palette.length
+            (timeline ? (item.metric === "receive" ? 0 : 1) : index) %
+              palette.length
           ];
+        const direction = timeline && item.metric === "transmit" ? -1 : 1;
         const points: [number, number | null][] = [];
         const step = history.stepSeconds * 1000;
         let previous = Date.parse(history.start);
@@ -166,7 +140,7 @@ export function MetricChart({
           const time = Date.parse(point.time);
           if (time - previous > step * 1.5)
             points.push([previous + step, null]);
-          points.push([time, point.value / scale]);
+          points.push([time, (direction * point.value) / scale]);
           previous = time;
         }
         if (Date.parse(history.end) - previous > step * 1.5)
@@ -199,54 +173,44 @@ export function MetricChart({
           id: [item.nodeId, item.assetId, item.interfaceId, item.metric].join(
             ":",
           ),
-          name: timeline ? identity : name,
+          name,
           type: "line" as const,
           data: points,
           showSymbol: false,
-          smooth: timeline ? 0.15 : false,
+          smooth: timeline ? 0.55 : false,
           smoothMonotone: "x" as const,
           sampling: "lttb" as const,
           connectNulls: false,
           lineStyle: {
             width: timeline ? 1.5 : 2,
             color,
-            type: timeline && item.metric === "receive" ? "dashed" : "solid",
+            type: "solid",
           },
           itemStyle: { color },
-          markLine:
-            timeline && index === 0
-              ? {
-                  silent: false,
-                  symbol: "none",
-                  label: { show: false },
-                  data:
-                    annotations?.map((event) => ({
-                      name: event.label,
-                      xAxis: Date.parse(event.time),
-                      lineStyle: {
-                        color: colorValue(event.color),
-                        width: 1,
-                        type: "dashed",
-                      },
-                      tooltip: { formatter: () => event.label },
-                    })) ?? [],
-                }
-              : undefined,
           symbolSize: 5,
           areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              {
-                offset: 0,
-                color: echarts.color.modifyAlpha(
-                  color,
-                  timeline ? 0.1 : theme === "dark" ? 0.22 : 0.14,
-                ),
-              },
-              {
-                offset: 1,
-                color: echarts.color.modifyAlpha(color, 0.01),
-              },
-            ]),
+            color: new echarts.graphic.LinearGradient(
+              0,
+              direction < 0 ? 1 : 0,
+              0,
+              direction < 0 ? 0 : 1,
+              [
+                {
+                  offset: 0,
+                  color: echarts.color.modifyAlpha(
+                    color,
+                    timeline ? 0.1 : theme === "dark" ? 0.22 : 0.14,
+                  ),
+                },
+                {
+                  offset: 1,
+                  color: echarts.color.modifyAlpha(
+                    color,
+                    timeline ? 0.09 : 0.01,
+                  ),
+                },
+              ],
+            ),
           },
           emphasis: { focus: "series" as const },
         };
@@ -268,11 +232,11 @@ export function MetricChart({
         },
         color: palette,
         grid: {
-          left: 12,
-          right: 18,
+          left: timeline ? 62 : 12,
+          right: timeline ? 28 : 18,
           top: timeline && !showLegend ? 12 : compact ? 25 : 30,
-          bottom: timeline ? 34 : compact ? 12 : 36,
-          containLabel: true,
+          bottom: timeline ? 27 : compact ? 12 : 36,
+          containLabel: !timeline,
         },
         tooltip: {
           trigger: "axis",
@@ -287,20 +251,26 @@ export function MetricChart({
             ? (items: unknown) => {
                 const points = items as {
                   axisValue: number;
-                  seriesId: string;
                   seriesName: string;
                   value: [number, number | null];
                 }[];
-                return [
-                  new Date(points[0].axisValue).toLocaleString("zh-CN", {
-                    hour12: false,
-                  }),
-                  ...points.map((point) => {
-                    const measure = point.seriesId.split(":").at(-1) as Metric;
-                    const value = point.value[1];
-                    return `${names.get(point.seriesName) ?? "历史资产"} · ${titles[measure]}    ${value === null ? "—" : metricNumber(value, 5) + " " + unit}`;
-                  }),
-                ].join("\n");
+                return points.length
+                  ? [
+                      new Date(points[0].axisValue).toLocaleString("zh-CN", {
+                        hour12: false,
+                      }),
+                      ...points.map(
+                        (p) =>
+                          p.seriesName +
+                          "    " +
+                          (p.value[1] === null
+                            ? "—"
+                            : metricNumber(Math.abs(p.value[1]), 5) +
+                              " " +
+                              unit),
+                      ),
+                    ].join("\n")
+                  : "";
               }
             : undefined,
           axisPointer: {
@@ -318,7 +288,11 @@ export function MetricChart({
                   ? new Date(point.value).toLocaleString("zh-CN", {
                       hour12: false,
                     })
-                  : metricNumber(Number(point.value)) + " " + unit,
+                  : metricNumber(
+                      timeline ? Math.abs(point.value) : Number(point.value),
+                    ) +
+                    " " +
+                    unit,
             },
           },
           valueFormatter: (value: number | null) =>
@@ -347,7 +321,7 @@ export function MetricChart({
         },
         yAxis: {
           type: "value",
-          min: 0,
+          min: timeline ? undefined : 0,
           splitNumber: 3,
           name: timeline ? "" : unit,
           nameTextStyle: {
@@ -359,7 +333,11 @@ export function MetricChart({
           axisLabel: {
             color: muted,
             fontSize: 11,
-            formatter: (value: number) => metricNumber(value, 3),
+            formatter: (value: number) =>
+              timeline
+                ? (value > 0 ? "↓ " : value < 0 ? "↑ " : "") +
+                  metricNumber(Math.abs(value), 3)
+                : metricNumber(value, 3),
           },
           splitLine: {
             lineStyle: { color: line, type: "dashed", opacity: 0.7 },
@@ -374,24 +352,7 @@ export function MetricChart({
           bottom: timeline ? undefined : 0,
           left: 12,
           type: "scroll",
-          formatter: timeline
-            ? (name: string) => `{pill|${names.get(name) ?? "历史资产"}}`
-            : undefined,
-          textStyle: {
-            color: muted,
-            fontSize: 12,
-            rich: {
-              pill: {
-                color: text,
-                fontSize: 11,
-                backgroundColor: subtle,
-                borderColor: line,
-                borderWidth: 1,
-                borderRadius: 5,
-                padding: [4, 8],
-              },
-            },
-          },
+          textStyle: { color: muted, fontSize: 12 },
           itemGap: 12,
           icon: timeline ? "circle" : "roundRect",
           itemWidth: timeline ? 6 : 12,
@@ -403,9 +364,9 @@ export function MetricChart({
             type: "inside",
             xAxisIndex: 0,
             filterMode: "none",
-            zoomOnMouseWheel: "ctrl",
+            zoomOnMouseWheel: timeline ? true : "ctrl",
             moveOnMouseWheel: false,
-            moveOnMouseMove: false,
+            moveOnMouseMove: timeline,
             preventDefaultMouseMove: false,
             ...(timeline
               ? timeWindow
@@ -417,40 +378,6 @@ export function MetricChart({
                 : { start: 0, end: 100, rangeMode: ["percent", "percent"] }
               : {}),
           },
-          ...(timeline
-            ? [
-                {
-                  id: "time-slider",
-                  type: "slider",
-                  xAxisIndex: 0,
-                  filterMode: "none",
-                  height: 22,
-                  bottom: 6,
-                  borderColor: line,
-                  borderRadius: 5,
-                  backgroundColor: subtle,
-                  fillerColor: echarts.color.modifyAlpha(palette[0], 0.12),
-                  handleSize: "90%",
-                  handleStyle: {
-                    color: surface,
-                    borderColor: muted,
-                    borderWidth: 1,
-                  },
-                  dataBackground: {
-                    lineStyle: { color: muted, opacity: 0.35 },
-                    areaStyle: { color: muted, opacity: 0.06 },
-                  },
-                  selectedDataBackground: {
-                    lineStyle: { color: palette[0], opacity: 0.5 },
-                    areaStyle: { color: palette[0], opacity: 0.1 },
-                  },
-                  showDetail: false,
-                  textStyle: { color: muted },
-                  brushSelect: true,
-                  realtime: false,
-                },
-              ]
-            : []),
         ],
         series,
       },
@@ -468,9 +395,7 @@ export function MetricChart({
     compact,
     timeline,
     timeWindow,
-    annotations,
     showLegend,
-    focusedAsset,
   ]);
   return (
     <div

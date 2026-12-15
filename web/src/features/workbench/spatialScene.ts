@@ -86,6 +86,13 @@ export function spatialLayout(nodes: TopologyNode[]) {
         : 148;
   const side = Math.max(280, ...roots.map(size)),
     lanes = side * 0.74 + 80;
+  // Keep a tall, single-rank fan-out readable in the landscape viewport.
+  const centers = roots.map(center);
+  const span = (axis: "x" | "y") => {
+    const values = centers.map((p) => p[axis]);
+    return Math.max(...values) - Math.min(...values);
+  };
+  const landscape = span("y") > 2 * Math.max(side, span("x"));
   const objects: Body[] = [];
   for (const n of roots) {
     const { x, y } = center(n);
@@ -95,7 +102,9 @@ export function spatialLayout(nodes: TopologyNode[]) {
       ? n.type === "network"
         ? floor((x < center(hub).x ? -1 : 1) * lanes, 0)
         : floor(0, n.type === "router" ? -side * 0.98 - 88 : side * 0.57 + 46)
-      : floor(x * 1.4, y * 2.45);
+      : landscape
+        ? floor(y * 1.4, x * 2.45)
+        : floor(x * 1.4, y * 2.45);
     const tile: Body = { node: n, at, side: size(n) };
     objects.push(tile);
     if (n.type !== "network") continue;

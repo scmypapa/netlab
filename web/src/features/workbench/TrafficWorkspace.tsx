@@ -6,7 +6,6 @@ import {
   Select,
   TextInput,
   Tooltip,
-  useComputedColorScheme,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import {
@@ -22,8 +21,8 @@ import {
   Ellipsis,
   Filter,
   Maximize,
-  Minimize,
-  Network,
+  ChevronRight,
+  Table2,
   ShieldCheck,
   Pause,
   Play,
@@ -31,6 +30,8 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -44,34 +45,27 @@ import {
   reading,
 } from "../../foundation/format";
 import { useSearchParams } from "react-router-dom";
-import { PacketDetailDialog } from "./PacketDetailDialog";
-import { PacketList, RiskRecords } from "./PacketWorkspace";
-import {
-  TrafficGraph,
-  riskLevels,
-  riskLevel,
-  type TrafficSelection,
-} from "./TrafficGraph";
+import { PacketInspector } from "./PacketInspector";
+import { PacketList } from "./PacketWorkspace";
+import { TrafficGraph, type TrafficScene } from "./TrafficGraph";
+import { TrafficRecords, Endpoints } from "./TrafficRecords";
 import { TrafficTimeline } from "./TrafficTimeline";
 import styles from "./TrafficWorkspace.module.css";
 import {
   buildTrafficLinks,
-  selectionLabel,
   alertFilter,
   selectionNetwork,
   selectionAsset,
   selectionFilter,
-  selectionMatches,
+  trafficEndpoints,
+  trafficLink,
+  riskLevel,
+  riskLevels,
+  type TrafficLink,
+  type TrafficSelection,
 } from "./trafficModel";
 import { useTrafficObservation } from "./useTrafficObservation";
 
-const ranges = [
-  { label: "15 分钟", value: "900" },
-  { label: "1 小时", value: "3600" },
-  { label: "24 小时", value: "86400" },
-  { label: "7 天", value: "604800" },
-];
-const measures: Schema<"MetricSeries">["metric"][] = ["receive", "transmit"];
 const volume = (bytes: number) => {
   const unit = byteUnit(bytes);
   return `${reading(bytes, unit.scale)} ${unit.unit}`;
@@ -87,58 +81,65 @@ const saveBlob = (blob: Blob, name: string) => {
 
 export default function TrafficWorkspace({
   environment,
+  graph,
+  colors,
   onView,
 }: {
   environment: Environment;
+  graph: TrafficScene;
+  colors: Map<string, string>;
   onView?: (view: Schema<"CanvasView">) => Promise<unknown>;
 }) {
-  const scheme = useComputedColorScheme();
-  const palette = useMemo(() => {
-    const css = getComputedStyle(document.documentElement);
-    return Array.from({ length: 8 }, (_, i) =>
-      css.getPropertyValue(`--chart-${i + 1}`).trim(),
-    );
-  }, [scheme]);
   const host = useRef<HTMLElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState<string>();
   useEffect(() => {
-    const changed = () =>
-      setFullscreen(document.fullscreenElement === host.current);
+    const changed = () => {
+      const expanded = document.fullscreenElement === host.current;
+      setFullscreen(expanded);
+      setAuto(expanded);
+    };
     document.addEventListener("fullscreenchange", changed);
     return () => document.removeEventListener("fullscreenchange", changed);
   }, []);
-  const [range, setRange] = useState("3600"),
+  const [range, setRange] = useState("900"),
     [paused, setPaused] = useState(false),
     [input, setInput] = useState(""),
     [filter] = useDebouncedValue(input, 300);
-  const [selection, setSelection] = useState<TrafficSelection>(),
-    [level, setLevel] = useState<string>(),
+  const [level, setLevel] = useState<string>(),
     [protocol, setProtocol] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<{ start: string; end: string }>();
-  const [packetTimeWindow] = useDebouncedValue(timeRange, 250);
   const [selectedId, setSelectedId] = useState<string>();
-  const [detailOpen, setDetailOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedView = searchParams.get("traffic");
-  const recordView =
-    requestedView === "packets" || requestedView === "alerts"
-      ? requestedView
-      : "overview";
-  const setRecordView = (value: "overview" | "packets" | "alerts") =>
-    setSearchParams((params) => {
-      if (value === "overview") params.delete("traffic");
-      else params.set("traffic", value);
-      return params;
-    });
-  const [chosenAlert, setChosenAlert] = useState<Schema<"SecurityAlert">>();
+  const packets = searchParams.get("traffic") === "packets";
+  const [chosenTab, tab] = useState<boolean | undefined>(
+    searchParams.has("traffic") && !packets
+      ? searchParams.get("traffic") === "connections"
+      : undefined,
+  );
+  const [chosen, choose] = useState<TrafficLink>();
+  const [preview, peek] = useState<TrafficLink>();
+  const [scope, setScope] = useState<string>();
+  const [auto, setAuto] = useState(false),
+    [collapsed, collapse] = useState(false),
+    [folded, fold] = useState(false);
+  const chosenAlert = chosen?.alert;
+  const inspecting = !!chosen;
+  const selection = useMemo<TrafficSelection | undefined>(
+    () =>
+      chosen && !chosenAlert
+        ? { source: chosen.source, destination: chosen.target }
+        : scope
+          ? { asset: scope }
+          : undefined,
+    [chosen, chosenAlert, scope],
+  );
+  const graphVisible = !packets;
+  const readingHistory = !!(timeRange || filter);
+  const frozen = paused || inspecting || readingHistory;
   const [filesOpen, setFilesOpen] = useState(false),
     [rolesOpen, setRolesOpen] = useState(false),
     [roles, setRoles] = useState<Record<string, string>>({});
-  const [graphTools, setGraphTools] = useState<HTMLSpanElement | null>(null);
-  const graphVisible = recordView === "overview";
-  const inlinePackets = graphVisible && Boolean(selection);
-  const packetsVisible = recordView === "packets" || inlinePackets;
   const spec = environment.appliedSpec ?? environment.spec;
   const client = useQueryClient();
   const names = useMemo(
@@ -156,43 +157,6 @@ export default function TrafficWorkspace({
         ),
       ),
     [spec.assets],
-  );
-  const groups = useMemo(
-    () =>
-      new Map<string, string>([
-        ...spec.assets.map((asset): [string, string] => [
-          asset.id,
-          environment.view.roles?.[asset.id] ??
-            spec.networks.find(
-              (network) => network.id === asset.interfaces[0]?.networkId,
-            )?.name ??
-            "未分组",
-        ]),
-        ...spec.networks.flatMap((network): [string, string][] => [
-          [network.id, network.name],
-          ...(network.devices ?? []).map((device): [string, string] => [
-            device.id,
-            network.name,
-          ]),
-        ]),
-        ...(spec.routers ?? []).map((router): [string, string] => [
-          router.id,
-          spec.networks.find(
-            (network) => network.id === router.interfaces[0]?.networkId,
-          )?.name ?? router.name,
-        ]),
-      ]),
-    [spec, environment.view.roles],
-  );
-  const colors = useMemo(
-    () =>
-      new Map(
-        [...new Set(groups.values())].map((role, index) => [
-          role,
-          palette[index % palette.length],
-        ]),
-      ),
-    [groups, palette],
   );
   const securityKey = [
     "security",
@@ -215,37 +179,56 @@ export default function TrafficWorkspace({
         },
         signal,
       ),
-    refetchInterval: paused ? false : 5000,
+    refetchInterval: frozen || packets ? false : 5000,
     getNextPageParam: (page) => page.nextCursor,
   });
-  const alerts = [
-    ...new Map(
-      security.data?.pages
-        .flatMap((page) => page.alerts)
-        .map((alert) => [alert.id, alert]) ?? [],
-    ).values(),
-  ];
-  const windowAlerts = alerts.filter(
-    (alert) =>
-      !timeRange ||
-      (Date.parse(alert.lastSeen) >= Date.parse(timeRange.start) &&
-        Date.parse(alert.firstSeen) <= Date.parse(timeRange.end)),
+  const alerts = useMemo(
+    () => [
+      ...new Map(
+        security.data?.pages.flatMap((p) => p.alerts).map((a) => [a.id, a]) ??
+          [],
+      ).values(),
+    ],
+    [security.data],
   );
-  const visibleAlerts = windowAlerts.filter((alert) =>
-    selectionMatches(spec, selection, alert),
+  const resolve = useMemo(() => trafficEndpoints(spec), [spec]);
+  const incidents = useMemo(
+    () =>
+      alerts.flatMap((alert) => {
+        if (
+          timeRange &&
+          (Date.parse(alert.lastSeen) < Date.parse(timeRange.start) ||
+            Date.parse(alert.firstSeen) > Date.parse(timeRange.end))
+        )
+          return [];
+        const row = trafficLink(resolve, alert, alert.lastSeen, alert);
+        return row ? [row] : [];
+      }),
+    [resolve, alerts, timeRange],
   );
-  const displayFilter = [
-    selectionFilter(spec, selection),
-    protocol
-      ? protocol === "ICMP"
-        ? "(icmp || icmpv6)"
-        : protocol.toLowerCase()
-      : "",
-    chosenAlert ? alertFilter(chosenAlert) : "",
-    filter ? `(${filter})` : "",
-  ]
-    .filter(Boolean)
-    .join(" && ");
+  const transport =
+    protocol ??
+    (!chosenAlert &&
+    chosen &&
+    ["TCP", "UDP", "ICMP", "ARP"].includes(chosen.protocol ?? "")
+      ? chosen.protocol
+      : null);
+  const displayFilter = useMemo(
+    () =>
+      [
+        chosenAlert ? "" : selectionFilter(spec, selection),
+        transport
+          ? transport === "ICMP"
+            ? "(icmp || icmpv6)"
+            : transport.toLowerCase()
+          : "",
+        chosenAlert ? alertFilter(chosenAlert) : "",
+        filter ? `(${filter})` : "",
+      ]
+        .filter(Boolean)
+        .join(" && "),
+    [chosenAlert, selection, spec, transport, filter],
+  );
   const filters = useMemo(
     () => ({
       ...(chosenAlert
@@ -255,29 +238,29 @@ export default function TrafficWorkspace({
               Date.parse(chosenAlert.lastSeen) + 1000,
             ).toISOString(),
           }
-        : packetTimeWindow),
+        : timeRange),
       ...(displayFilter ? { filter: displayFilter } : {}),
       assetId: chosenAlert ? undefined : selectionAsset(spec, selection),
       interfaceId: chosenAlert?.interfaceId,
-      networkId: chosenAlert?.networkId ?? selectionNetwork(spec, selection),
+      networkId: chosen?.networkId ?? selectionNetwork(spec, selection),
       limit: 100,
     }),
-    [packetTimeWindow, displayFilter, chosenAlert, selection, spec],
+    [timeRange, displayFilter, chosenAlert, chosen, selection, spec],
   );
   const data = useTrafficObservation(environment, {
     range: Number(range),
-    paused,
+    paused: frozen,
     filters,
-    packets: packetsVisible || (graphVisible && Boolean(timeRange || filter)),
-    history: graphVisible,
+    packets: packets || inspecting || readingHistory,
+    history: graphVisible && !folded && !fullscreen,
     graph: graphVisible,
   });
-  const selected = selectedId;
+  const selected = packets ? selectedId : undefined;
   const packet = useQuery({
     queryKey: ["environment-packet", environment.id, selected],
     queryFn: ({ signal }) =>
       api.environmentPacket(environment.id, selected!, signal),
-    enabled: detailOpen && !!selected,
+    enabled: !!selected,
     staleTime: Infinity,
   });
   const exportPackets = useMutation({
@@ -316,149 +299,248 @@ export default function TrafficWorkspace({
       .map((sensor) => `${sensor.nodeName ?? "运行节点"}：${sensor.error}`) ??
       []),
   ];
-  const graphLinks = buildTrafficLinks(
-    spec,
-    (data.traffic.data?.flows ?? []).filter(
-      (flow) =>
+  const historyPackets = readingHistory ? data.packets : undefined;
+  const riskPairs = useMemo(
+    () =>
+      level
+        ? new Set(
+            incidents.flatMap((r) => [
+              r.source + "/" + r.target,
+              r.target + "/" + r.source,
+            ]),
+          )
+        : undefined,
+    [level, incidents],
+  );
+  const links = useMemo(() => {
+    const flows = (data.traffic.data?.flows ?? []).filter(
+      (f) =>
         !protocol ||
         (protocol === "ICMP"
-          ? flow.protocol.startsWith("ICMP")
-          : flow.protocol === protocol),
-    ),
-    windowAlerts,
-    timeRange || filter ? data.packets : undefined,
-    Boolean(level),
+          ? f.protocol.startsWith("ICMP")
+          : protocol === f.protocol),
+    );
+    const all = buildTrafficLinks(resolve, flows, historyPackets);
+    return riskPairs
+      ? all.filter((link) => riskPairs.has(link.source + "/" + link.target))
+      : all;
+  }, [resolve, protocol, riskPairs, data.traffic.data?.flows, historyPackets]);
+  const [visible, records] = useMemo(() => {
+    const matches = (l: TrafficLink) =>
+      !scope ||
+      l.source === scope ||
+      l.target === scope ||
+      l.sourceNetworkId === scope ||
+      l.targetNetworkId === scope;
+    return scope
+      ? [links.filter(matches), incidents.filter(matches)]
+      : [links, incidents];
+  }, [links, incidents, scope]);
+  const connections =
+    chosenTab ?? (!security.isPending && !records.length && visible.length > 0);
+  const observed =
+    data.traffic.data?.observedAt ?? security.data?.pages[0]?.end;
+  const cutoff =
+    Date.parse(observed ?? "") -
+    (data.traffic.data?.windowSeconds ?? 60) * 1000;
+  const recent = records.find(
+    (r) => timeRange || Date.parse(r.lastSeen) >= cutoff,
   );
-  const selectionName = selectionLabel(spec, selection, graphLinks);
-  const select = (value?: TrafficSelection) => {
-    setSelection(value);
-    setChosenAlert(undefined);
-    setSelectedId(undefined);
-    setDetailOpen(false);
-  };
-  const peak =
-    data.history.data?.series.reduce(
-      (max, series) =>
-        measures.includes(series.metric)
-          ? series.points.reduce(
-              (peak, point) => Math.max(peak, point.value),
-              max,
-            )
-          : max,
-      0,
-    ) ?? 0;
-  const unit = byteUnit(peak),
-    retention = data.retention;
-  const counts = security.data?.pages[0]?.counts;
+  const active = chosen ?? (auto ? undefined : preview) ?? recent ?? visible[0];
   const sensors = security.data?.pages[0]?.sensors;
+  const retention = data.retention;
+  const scopeName = scope
+    ? graph.nodes.find((node) => node.id === scope)?.data.label
+    : undefined;
+  const setPackets = (open: boolean) =>
+    setSearchParams(
+      (params) => {
+        if (open) params.set("traffic", "packets");
+        else params.delete("traffic");
+        return params;
+      },
+      { replace: true },
+    );
+  const closeDetail = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (packets) return;
+    if (inspecting) closeDetail.current?.focus({ preventScroll: true });
+    else if (returnFocus.current) {
+      const trigger = returnFocus.current;
+      returnFocus.current = null;
+      if (trigger instanceof HTMLElement || trigger instanceof SVGElement)
+        trigger.focus({ preventScroll: true });
+    }
+  }, [packets, inspecting]);
+  const select = useCallback((item?: TrafficLink) => {
+    if (item) returnFocus.current = document.activeElement;
+    peek(undefined);
+    choose(item);
+    setSelectedId(undefined);
+    setAuto(false);
+    if (item) {
+      collapse(false);
+      if (document.fullscreenElement === host.current)
+        void document.exitFullscreen();
+    }
+  }, []);
+  const clearSelection = useCallback(
+    (item?: TrafficLink) => {
+      if (!item && !chosen) setScope(undefined);
+      select(item);
+    },
+    [select, chosen],
+  );
+  const inspectAsset = useCallback(
+    (id: string) => {
+      select();
+      setScope((current) => (current === id ? undefined : id));
+      tab(true);
+      collapse(false);
+      if (document.fullscreenElement === host.current)
+        void document.exitFullscreen();
+    },
+    [select],
+  );
+  const exit = useCallback(() => {
+    void document.exitFullscreen();
+  }, []);
+  const expand = useCallback(() => collapse(false), []);
+  const openPacket = (id?: string) => {
+    setSelectedId(id);
+    if (!packets) {
+      peek(undefined);
+      if (!chosen) returnFocus.current = document.activeElement;
+      setPackets(true);
+    }
+  };
+  function resume() {
+    if (!frozen) {
+      setAuto(false);
+      setPaused(true);
+      return;
+    }
+    data.resetPaging();
+    if (security.data && security.data.pages.length > 1)
+      client.setQueryData(securityKey, {
+        pages: security.data.pages.slice(0, 1),
+        pageParams: [undefined],
+      });
+    select();
+    setPaused(false);
+    setTimeRange(undefined);
+    setInput("");
+  }
+  const back = () => {
+    if (packets) {
+      setPackets(false);
+      if (!chosen) setSelectedId(undefined);
+    } else if (chosen) select();
+    else if (scope) setScope(undefined);
+    else setTimeRange(undefined);
+  };
+  const packetList = (
+    <PacketList
+      connection={packets ? undefined : chosen}
+      packets={data.packets}
+      selectedId={selectedId}
+      onSelect={(id) => {
+        setSelectedId(id);
+        if (packets && !chosen) setPaused(true);
+      }}
+      onOpen={packets ? undefined : openPacket}
+      alerts={alerts}
+      loading={data.loading}
+      fetching={data.fetching}
+      live={!frozen}
+      onOlder={
+        data.loadOlder
+          ? () => {
+              if (!chosen) setPaused(true);
+              data.loadOlder!();
+            }
+          : undefined
+      }
+    />
+  );
   return (
     <section
       ref={host}
       className={styles.workspace}
       aria-label="流量分析"
-      data-quiet={
-        graphVisible &&
-        !inlinePackets &&
-        data.traffic.isSuccess &&
-        !graphLinks.length
-      }
       data-traffic-workspace
+      onKeyDown={(e) => {
+        if (
+          e.key === "Escape" &&
+          !e.defaultPrevented &&
+          !(e.target as Element).closest(
+            '[role="menu"],[aria-haspopup][aria-expanded="true"]',
+          ) &&
+          !fullscreen &&
+          !filesOpen &&
+          !rolesOpen &&
+          !(e.target instanceof HTMLInputElement)
+        ) {
+          e.stopPropagation();
+          back();
+        }
+      }}
     >
-      <header className={styles.toolbar}>
-        {recordView !== "overview" && (
+      <header className={styles.toolbar} hidden={fullscreen}>
+        {packets ? (
           <Button
-            size="compact-xs"
+            autoFocus
+            leftSection={<ArrowLeft size={16} />}
             variant="subtle"
-            leftSection={<ArrowLeft size={15} />}
-            onClick={() => setRecordView("overview")}
+            size="compact-sm"
+            onClick={back}
           >
             返回流量概览
           </Button>
+        ) : (
+          <strong>流量分析</strong>
         )}
-        <Network size={16} />
-        <strong>
-          {recordView === "overview"
-            ? "流量分析"
-            : recordView === "packets"
-              ? "报文分析"
-              : "告警记录"}
-        </strong>
-        <Select
-          aria-label="趋势范围"
-          comboboxProps={{ withinPortal: false }}
-          value={range}
-          data={ranges}
-          allowDeselect={false}
-          className={styles.rangeSelect}
-          size="xs"
-          onChange={(value) => {
-            if (value) setRange(value);
-            setTimeRange(undefined);
-            setSelectedId(undefined);
-            setChosenAlert(undefined);
-          }}
-        />
-        <Button
-          size="compact-xs"
-          variant={recordView === "packets" ? "filled" : "default"}
-          onClick={() => setRecordView("packets")}
-        >
-          查看报文
-        </Button>
-        <Button
-          size="compact-xs"
-          variant={recordView === "alerts" ? "filled" : "default"}
-          onClick={() => setRecordView("alerts")}
-        >
-          告警{" "}
-          {counts
-            ? Object.values(counts).reduce((sum, count) => sum + count, 0)
-            : "—"}
-        </Button>
-        <div className={styles.spacer} />
-        <Button
-          className={styles.liveToggle}
-          aria-label={paused ? "继续实时" : "暂停"}
-          size="compact-xs"
-          variant={paused ? "light" : "subtle"}
-          leftSection={paused ? <Play size={13} /> : <Pause size={13} />}
-          onClick={() => {
-            if (paused) {
-              data.resetPaging();
-              client.setQueryData(
-                securityKey,
-                security.data
-                  ? {
-                      ...security.data,
-                      pages: security.data.pages.slice(0, 1),
-                      pageParams: [undefined],
-                    }
-                  : undefined,
-              );
-              setSelectedId(undefined);
-            }
-            setPaused(!paused);
-          }}
-        >
-          <span className={styles.liveLabel}>
-            {paused ? "继续实时" : "暂停"}
+        {packets && chosen && (
+          <span className={styles.subject}>
+            {chosen.sourceName} → {chosen.targetName}
           </span>
-        </Button>
-        <ActionIcon
-          variant="subtle"
-          aria-label={fullscreen ? "退出全屏" : "全屏分析"}
-          title={fullscreen ? "退出全屏" : "全屏分析"}
-          onClick={() => {
-            setFullscreenError(undefined);
-            void (
-              fullscreen
-                ? document.exitFullscreen()
-                : host.current!.requestFullscreen()
-            ).catch((error: Error) => setFullscreenError(error.message));
-          }}
+        )}
+        <div className={styles.spacer} />
+        <button
+          aria-label={frozen ? "继续实时" : "暂停"}
+          className={styles.live}
+          onClick={resume}
+          aria-pressed={!frozen}
         >
-          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-        </ActionIcon>
+          <i />
+          {frozen ? (chosen || timeRange ? "回到实时" : "继续实时") : "实时"}
+          {(chosen?.lastSeen ?? observed) && (
+            <time>{clockTime((chosen?.lastSeen ?? observed)!)}</time>
+          )}
+          {frozen ? <Play size={14} /> : <Pause size={14} />}
+        </button>
+        {!packets && (
+          <>
+            <button aria-label="查看报文" onClick={() => openPacket()}>
+              <Table2 size={16} />
+              报文分析
+            </button>
+            <button
+              aria-label="全屏分析"
+              onClick={() => {
+                peek(undefined);
+                setFullscreenError(undefined);
+                void host
+                  .current!.requestFullscreen()
+                  .catch((e: Error) => setFullscreenError(e.message));
+              }}
+            >
+              <Maximize size={16} />
+              大屏
+            </button>
+          </>
+        )}
         <Menu position="bottom-end" withinPortal={false}>
           <Menu.Target>
             <ActionIcon variant="subtle" aria-label="分析选项">
@@ -480,8 +562,9 @@ export default function TrafficWorkspace({
           </Menu.Dropdown>
         </Menu>
       </header>
-      {recordView !== "overview" && (
+      {packets && (
         <div className={styles.toolbar}>
+          {" "}
           <TextInput
             className={styles.filter}
             aria-label="报文过滤器"
@@ -491,7 +574,6 @@ export default function TrafficWorkspace({
             onChange={(event) => {
               setInput(event.currentTarget.value);
               setSelectedId(undefined);
-              setChosenAlert(undefined);
             }}
             size="xs"
             rightSection={
@@ -519,33 +601,13 @@ export default function TrafficWorkspace({
             value={protocol}
             onChange={(value) => {
               setProtocol(value);
-              setChosenAlert(undefined);
+              if (chosen && value !== chosen.protocol) select();
+
               setSelectedId(undefined);
             }}
             size="xs"
             className={styles.protocolSelect}
           />
-          <div className={styles.risks} aria-label="风险筛选">
-            {riskLevels.map((risk) => (
-              <button
-                key={risk.value}
-                aria-label={risk.label}
-                aria-pressed={level === risk.value}
-                onClick={() => {
-                  setLevel(level === risk.value ? undefined : risk.value);
-                  setRecordView("alerts");
-                  setChosenAlert(undefined);
-                  setSelection(undefined);
-                  setSelectedId(undefined);
-                }}
-                style={{ "--risk": risk.color } as CSSProperties}
-              >
-                <i />
-                {risk.label.slice(0, 1)}
-                <b>{counts ? counts[risk.value] : "—"}</b>
-              </button>
-            ))}
-          </div>
           <Tooltip label="导出筛选后的报文">
             <ActionIcon
               variant="subtle"
@@ -558,63 +620,60 @@ export default function TrafficWorkspace({
           </Tooltip>
         </div>
       )}
-      {(chosenAlert || timeRange || filter || protocol || level) && (
-        <div className={styles.filterbar}>
-          {filter && (
-            <button
-              className={styles.selection}
-              onClick={() => setInput("")}
-              title={filter}
-            >
-              {filter}
-              <X size={12} />
-            </button>
-          )}
-          {protocol && (
-            <button
-              className={styles.selection}
-              onClick={() => setProtocol(null)}
-            >
-              {protocol}
-              <X size={12} />
-            </button>
-          )}
-          {level && (
-            <button
-              className={styles.selection}
-              onClick={() => setLevel(undefined)}
-            >
-              {riskLevels.find((risk) => risk.value === level)?.label}
-              <X size={12} />
-            </button>
-          )}
-          {chosenAlert && (
-            <button
-              className={styles.selection}
-              onClick={() => {
-                setChosenAlert(undefined);
-                setSelectedId(undefined);
-              }}
-              title={chosenAlert.signature}
-            >
-              {chosenAlert.signature}
-              <X size={12} />
-            </button>
-          )}
-          {timeRange && (
-            <button
-              className={styles.selection}
-              onClick={() => {
-                setTimeRange(undefined);
-                setSelectedId(undefined);
-              }}
-            >
-              {clockTime(timeRange.start)} – {clockTime(timeRange.end)}
-              <X size={12} />
-            </button>
-          )}
-        </div>
-      )}
+      {(timeRange ||
+        (!packets && filter) ||
+        protocol ||
+        level ||
+        (scopeName && packets)) &&
+        !fullscreen && (
+          <div className={styles.filterbar}>
+            {scopeName && packets && (
+              <button
+                onClick={() => {
+                  setScope(undefined);
+                  setSelectedId(undefined);
+                }}
+              >
+                {scopeName}
+                <X size={13} />
+              </button>
+            )}
+            {timeRange && (
+              <button
+                onClick={() => {
+                  setTimeRange(undefined);
+                  setSelectedId(undefined);
+                }}
+              >
+                {dateTime(timeRange.start)} – {dateTime(timeRange.end)}
+                <X size={13} />
+              </button>
+            )}
+            {!packets && filter && (
+              <button onClick={() => setInput("")}>
+                {filter}
+                <X size={13} />
+              </button>
+            )}
+            {protocol && (
+              <button
+                onClick={() => {
+                  setProtocol(null);
+                  setSelectedId(undefined);
+                }}
+              >
+                {protocol}
+                <X size={13} />
+              </button>
+            )}
+            {level && (
+              <button onClick={() => setLevel(undefined)}>
+                {riskLevels.find((r) => r.value === level)?.label}
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        )}
       {errors.length > 0 && (
         <div className={styles.errors} role="alert">
           {[...new Set(errors)].map((error) => (
@@ -622,213 +681,184 @@ export default function TrafficWorkspace({
           ))}
         </div>
       )}
-      <section
-        className={styles.timeline}
-        aria-label="环境流量时间轴"
-        hidden={!graphVisible}
-      >
-        <header>
-          <strong>流量趋势</strong>
-          <span className={styles.lineKey}>
-            <i />
-            接收
-            <i />
-            发送
-          </span>
-          <span>{unit.unit}/s</span>
-        </header>
-        {data.history.data && (
-          <TrafficTimeline
-            history={data.history.data}
-            unit={`${unit.unit}/s`}
-            scale={unit.scale}
-            names={names}
-            colors={palette}
-            timeWindow={timeRange}
-            annotations={alerts.map((alert) => ({
-              time: alert.lastSeen,
-              label: alert.signature,
-              color: riskLevel(alert.severity).color,
-            }))}
-            onTimeRange={(start, end) => {
-              setTimeRange({ start, end });
-              setSelectedId(undefined);
-            }}
-          />
-        )}
-      </section>
-      <div
-        className={styles.analysisPanes}
-        data-overview={graphVisible}
-        data-split={inlinePackets}
-      >
-        <section className={styles.graphPane} hidden={!graphVisible}>
-          <header className={styles.paneHeading}>
-            <strong>{timeRange || filter ? "所示报文关系" : "通信关系"}</strong>
-            <span>
-              {timeRange || filter
-                ? `${data.packets.length} 帧`
-                : `${new Set(graphLinks.map((link) => [link.source, link.target].sort().join("/"))).size} 组关系`}
-            </span>
-            {selectionName && (
-              <button
-                className={styles.selectedEndpoint}
-                onClick={() => select()}
-                title="取消选择"
-                aria-label={`取消选择 ${selectionName}`}
-              >
-                {selectionName}
-                <X size={12} />
-              </button>
-            )}
-            <span ref={setGraphTools} className={styles.graphTools} />
-          </header>
-          <div className={styles.paneBody}>
-            {!data.traffic.isPending && (
-              <TrafficGraph
-                spec={spec}
-                links={graphLinks}
-                groups={groups}
-                colors={colors}
-                selection={selection}
-                onSelect={select}
-                toolsTarget={graphTools}
-              />
-            )}
-          </div>
-        </section>
-        <section
-          className={styles.packetPane}
-          aria-label="所选对象报文"
-          aria-hidden={graphVisible && !inlinePackets}
-          inert={graphVisible && !inlinePackets}
+      {fullscreen && (
+        <div className={styles.screenTitle}>
+          <strong>{environment.name}</strong>
+          <span>流量</span>
+        </div>
+      )}
+      <div className={styles.content}>
+        <div
+          className={styles.overview}
+          data-folded={folded}
+          data-wide={fullscreen || (collapsed && !inspecting)}
+          data-screen={fullscreen}
+          aria-hidden={packets}
+          inert={packets}
         >
-          {chosenAlert && recordView === "packets" && (
-            <details className={styles.alertDetails}>
-              <summary>告警详情 · {chosenAlert.signature}</summary>
-              <p>
-                {chosenAlert.category} · {chosenAlert.count} 次
-              </p>
-              <p>
-                {chosenAlert.source}:{chosenAlert.sourcePort} →{" "}
-                {chosenAlert.destination}:{chosenAlert.destinationPort} ·{" "}
-                {chosenAlert.protocol}
-              </p>
-              <p>
-                {dateTime(chosenAlert.firstSeen)} –{" "}
-                {dateTime(chosenAlert.lastSeen)}
-              </p>
-              <p>
-                规则 {chosenAlert.generatorId}:{chosenAlert.signatureId}:
-                {chosenAlert.revision}
-              </p>
-            </details>
-          )}
-          <header className={styles.paneHeading}>
-            <strong>
-              {recordView === "alerts"
-                ? "告警记录"
-                : selectionName
-                  ? `${selectionName} · 报文`
-                  : "报文列表"}
-            </strong>
-            <span>
-              {recordView === "alerts"
-                ? `${visibleAlerts.length} 条`
-                : `${data.packets.length.toLocaleString("zh-CN")} 帧`}
-            </span>
-            {inlinePackets && (
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                onClick={() => setRecordView("packets")}
-              >
-                筛选与导出
-              </Button>
-            )}
-            {!graphVisible && selectionName && (
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                aria-label="清除对象筛选"
-                onClick={() => select()}
-              >
-                <X size={14} />
-              </ActionIcon>
-            )}
-            {data.fetching && <i className={styles.fetching} />}
-            {inlinePackets && (
-              <ActionIcon
-                className={styles.closePackets}
-                size="sm"
-                variant="subtle"
-                aria-label="关闭报文"
-                onClick={() => select()}
-              >
-                <X size={16} />
-              </ActionIcon>
-            )}
-          </header>
-          <div className={styles.paneBody}>
-            {recordView === "alerts" ? (
-              <RiskRecords
-                alerts={visibleAlerts}
-                more={security.hasNextPage}
-                fetching={security.isFetching}
-                onMore={() => {
-                  setPaused(true);
-                  void security.fetchNextPage();
+          <TrafficGraph
+            graph={graph}
+            colors={colors}
+            links={visible}
+            scope={scope}
+            selected={chosen}
+            current={active}
+            paused={paused || packets || readingHistory}
+            auto={auto && !chosen}
+            onAuto={setAuto}
+            onSelect={clearSelection}
+            onAsset={inspectAsset}
+            hidden={collapsed}
+            onExpand={expand}
+            fullscreen={fullscreen}
+            onExit={exit}
+          />
+          <aside
+            hidden={fullscreen || (collapsed && !inspecting)}
+            className={styles.rail}
+          >
+            <div hidden={inspecting} className={styles.records}>
+              <TrafficRecords
+                alerts={records}
+                links={visible}
+                current={recent}
+                preview={preview}
+                roles={environment.view.roles}
+                connections={connections}
+                onTab={(v) => {
+                  tab(v);
+                  peek(undefined);
                 }}
-                onSelect={(alert) => {
-                  setChosenAlert(alert);
-                  setSelectedId(undefined);
-                  setPaused(true);
-                  setRecordView("packets");
+                scope={scopeName}
+                onClear={() => setScope(undefined)}
+                onSelect={select}
+                onPreview={peek}
+                onHide={() => {
+                  peek(undefined);
+                  collapse(true);
                 }}
-              />
-            ) : (
-              <PacketList
-                compact={inlinePackets}
-                packets={data.packets}
-                selectedId={selected}
-                onSelect={(id) => {
-                  setSelectedId(id);
-                  setPaused(true);
+                level={level}
+                onLevel={(v) => {
+                  setLevel(v);
+                  peek(undefined);
                 }}
-                onOpen={() => setDetailOpen(true)}
-                alerts={alerts}
-                loading={data.loading}
-                fetching={data.fetching}
-                onOlder={
-                  data.loadOlder
+                more={
+                  security.hasNextPage
                     ? () => {
                         setPaused(true);
-                        data.loadOlder!();
+                        void security.fetchNextPage();
                       }
                     : undefined
                 }
-                live={!paused}
+                fetching={security.isFetching}
+              />
+            </div>
+            {chosen && (
+              <section className={styles.detail} aria-label="所选对象报文">
+                <button
+                  ref={closeDetail}
+                  className={styles.back}
+                  onClick={() => select()}
+                  aria-label="关闭报文"
+                >
+                  <ArrowLeft size={16} />
+                  {connections ? "全部连接" : "告警记录"}
+                </button>
+                <div
+                  className={styles.incident}
+                  style={
+                    {
+                      "--tone": chosenAlert
+                        ? riskLevel(chosenAlert.severity).color
+                        : "var(--accent)",
+                    } as CSSProperties
+                  }
+                >
+                  <strong>{chosenAlert?.signature ?? "连接详情"}</strong>
+                  <div>
+                    {dateTime(chosen.lastSeen)} · {chosen.protocol}
+                    {chosenAlert
+                      ? " · " + chosenAlert.count + " 次"
+                      : " · " + volume(chosen.value)}
+                  </div>
+                  <Endpoints row={chosen} />
+                  {chosenAlert && (
+                    <details>
+                      <summary>{chosenAlert.category || "规则详情"}</summary>
+                      <div>
+                        规则 {chosenAlert.generatorId}:{chosenAlert.signatureId}
+                        :{chosenAlert.revision}
+                      </div>
+                      <div>
+                        {dateTime(chosenAlert.firstSeen)} –{" "}
+                        {dateTime(chosenAlert.lastSeen)}
+                      </div>
+                    </details>
+                  )}
+                </div>
+                <header className={styles.paneHeading}>
+                  <strong>关联报文</strong>
+                  <span>
+                    {data.packets.length}
+                    {data.loadOlder ? "+" : ""}
+                  </span>
+                  <div className={styles.spacer} />
+                  <button onClick={() => openPacket()}>
+                    展开分析 <ChevronRight size={15} />
+                  </button>
+                </header>
+                {!packets && (
+                  <div className={styles.paneBody}>{packetList}</div>
+                )}
+              </section>
+            )}
+          </aside>
+          {!fullscreen && (
+            <TrafficTimeline
+              names={names}
+              history={data.history.data}
+              alerts={records}
+              highlighted={chosen ?? preview}
+              range={range}
+              onRange={(v) => {
+                setRange(v);
+                setTimeRange(undefined);
+                select();
+              }}
+              timeWindow={timeRange}
+              onWindow={(value) => {
+                setTimeRange(value);
+                select();
+              }}
+              onSelect={select}
+              onPreview={peek}
+              folded={folded}
+              onFold={() => fold(!folded)}
+            />
+          )}
+        </div>
+        {packets && (
+          <section className={styles.packets} aria-label="所选对象报文">
+            <div className={styles.paneBody}>{packetList}</div>
+            {selected && (
+              <PacketInspector
+                key={selected}
+                detail={packet.data}
+                error={packet.error}
+                loading={packet.isFetching}
+                alerts={alerts}
+                alert={chosenAlert}
+                interfaceName={
+                  packet.data?.packet.interfaceId
+                    ? interfaceNames.get(packet.data.packet.interfaceId)
+                    : undefined
+                }
               />
             )}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
-      <PacketDetailDialog
-        key={selected}
-        opened={detailOpen && Boolean(selected)}
-        onClose={() => setDetailOpen(false)}
-        detail={packet.data}
-        error={packet.error}
-        loading={packet.isFetching}
-        alerts={alerts}
-        alert={chosenAlert}
-        interfaceName={
-          packet.data?.packet.interfaceId
-            ? interfaceNames.get(packet.data.packet.interfaceId)
-            : undefined
-        }
-      />
-      <footer className={styles.statusbar}>
+      <footer hidden={fullscreen} className={styles.statusbar}>
         <span>
           <i data-recording={retention?.status === "recording"} />
           {retention?.status === "recording"
@@ -922,7 +952,11 @@ export default function TrafficWorkspace({
               key={asset.id}
               label={asset.name}
               value={roles[asset.id] ?? ""}
-              placeholder={groups.get(asset.id)}
+              placeholder={
+                spec.networks.find(
+                  (n) => n.id === asset.interfaces[0]?.networkId,
+                )?.name
+              }
               onChange={(event) => {
                 const value = event.currentTarget.value;
                 setRoles((current) => ({ ...current, [asset.id]: value }));

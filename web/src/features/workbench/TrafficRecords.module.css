@@ -1,0 +1,183 @@
+.tabs {
+  flex: none;
+  height: 49px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 0 15px 0 20px;
+}
+.tabs > div:first-of-type {
+  flex: 1;
+}
+.tabs button[aria-pressed],
+.record,
+.more,
+.scope {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--sub);
+  font: inherit;
+  cursor: pointer;
+}
+.tabs button[aria-pressed] {
+  height: 100%;
+  font-weight: 540;
+  font-size: 14px;
+  margin-right: 12px;
+  border-bottom: 2px solid transparent;
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--text);
+}
+.tabs span,
+.line time {
+  color: var(--muted);
+  font: 420 12px var(--font-mono);
+}
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 15px 0;
+  align-self: flex-start;
+  padding: 5px 8px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.feed {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  padding: 0 18px;
+}
+.record {
+  display: block;
+  position: relative;
+  width: 100%;
+  text-align: left;
+  border-block-end: 1px solid var(--line);
+  padding: 15px 2px;
+  overflow-wrap: anywhere;
+}
+.record[aria-current="true"] {
+  padding-block: 19px 22px;
+}
+.record[data-preview="true"]:after,
+.record:hover:after {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  border-radius: 6px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.line,
+.route,
+.title,
+.endpoints > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.marker {
+  display: inline-block;
+  height: 13px;
+  width: 3px;
+  border-radius: 1.5px;
+  flex: none;
+  background: var(--tone);
+}
+.line strong {
+  color: var(--text);
+  font-weight: 530;
+  font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line span {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.line span + span {
+  padding-left: 10px;
+  margin-left: 0;
+  border-left: 1px solid var(--line);
+}
+.route {
+  gap: 7px;
+  margin: 7px 0 0 13px;
+  font-size: 13px;
+  line-height: 1.6;
+  flex-wrap: wrap;
+}
+.route svg,
+.title svg {
+  flex: none;
+  color: var(--muted);
+}
+.title {
+  font-size: 17px;
+  font-weight: 580;
+  margin: 9px 0 16px;
+  color: var(--text);
+  line-height: 1.4;
+}
+.endpoints > div {
+  gap: 12px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+}
+.endpoints span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.endpoints b {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 520;
+}
+.endpoints > div:last-child b {
+  color: color-mix(in srgb, var(--tone) 80%, var(--text));
+}
+.endpoints code {
+  margin-left: auto;
+  font: 420 12px var(--font-mono);
+  color: var(--sub);
+}
+.empty,
+.more {
+  width: 100%;
+  text-align: center;
+  padding: 28px 10px;
+  color: var(--muted);
+}
+.more {
+  color: var(--accent);
+  padding: 16px;
+}
+@media (max-height: 820px) {
+  .record {
+    padding-block: 11px;
+  }
+  .tabs {
+    height: 44px;
+  }
+  .record[aria-current="true"] {
+    padding-block: 14px;
+  }
+  .title {
+    margin: 7px 0 12px;
+  }
+}

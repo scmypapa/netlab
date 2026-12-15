@@ -278,7 +278,7 @@ test("current instance strip follows late observations and leaves history alone"
   expect(f.writes).toEqual([]);
 });
 
-test("history: arrows isolate one existing series at a time; no samples do not draw zero traffic", async ({
+test("history: filter throughput by asset; no samples do not draw zero traffic", async ({
   page,
 }) => {
   const f = await lab(page),
@@ -307,17 +307,10 @@ test("history: arrows isolate one existing series at a time; no samples do not d
     }),
   );
   await page.goto(base + "?view=traffic");
-  const legend = page.getByRole("group", { name: "流量资产筛选" });
-  const lead = legend.getByRole("button", { name: "web-01", exact: true }),
-    next = legend.getByRole("button", { name: "web-02", exact: true });
-  await expect(legend).toBeVisible();
-  await lead.press("Enter");
-  await expect(lead).toHaveAttribute("aria-pressed", "true");
-  await lead.press("ArrowRight");
-  await expect(next).toHaveAttribute("aria-pressed", "true");
-  await expect(next).toBeFocused();
-  await next.press("Escape");
-  await expect(legend.locator("[aria-pressed=true]")).toHaveCount(0);
+  const asset = page.getByRole("textbox", { name: "流量资产筛选" });
+  await asset.fill("web-02");
+  await page.getByRole("option", { name: "web-02", exact: true }).click();
+  await expect(asset).toHaveValue("web-02");
   await expect(page.getByText("当前范围内无通信")).toBeVisible();
   await noOverflow(page);
   source.empty = true;

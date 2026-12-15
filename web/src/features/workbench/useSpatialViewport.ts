@@ -40,6 +40,7 @@ export function useSpatialViewport(bounds: Bounds) {
 
   function stop() {
     motion.current?.stop();
+    motion.current = null;
     clearTimeout(wheelEnd.current);
   }
   function commit(next = live.current) {
@@ -55,13 +56,13 @@ export function useSpatialViewport(bounds: Bounds) {
       dy = (view.y - next.y) * scale;
     svg.current!.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${next.zoom / view.zoom})`;
   }
-  function moveTo(next: View) {
+  function moveTo(next: View, duration = 0.46) {
     stop();
     if (reduced) return commit(next);
     const start = live.current;
     motion.current = animate(0, 1, {
-      duration: 0.46,
-      ease: [0.22, 0.7, 0.23, 1],
+      duration,
+      ease: duration > 0.5 ? [0.42, 0, 0.2, 1] : [0.22, 0.7, 0.23, 1],
       onUpdate: (t) =>
         preview({
           x: start.x + (next.x - start.x) * t,
@@ -105,6 +106,7 @@ export function useSpatialViewport(bounds: Bounds) {
 
   return {
     port,
+    size,
     svg,
     viewBox,
     compact,
@@ -114,6 +116,9 @@ export function useSpatialViewport(bounds: Bounds) {
     preview,
     commit,
     moveTo,
+    interrupt: () => {
+      if (motion.current) commit();
+    },
     reset: () => commit(home),
     zoomBy: (factor: number) =>
       commit({ ...live.current, zoom: limit(live.current.zoom * factor) }),

@@ -1,4 +1,5 @@
 import type { Edge } from "@xyflow/react";
+import { useReducedMotion } from "@mantine/hooks";
 import { RotateCcw, RotateCw } from "lucide-react";
 import { useSpatialViewport } from "./useSpatialViewport";
 import {
@@ -23,19 +24,46 @@ import { AssetShowcase } from "./AssetShowcase";
 import type { AssetFocus } from "./useAssetFocus";
 import styles from "./SpatialView.module.css";
 
-export type SpatialControls = { reset(): void; zoomBy(factor: number): void };
-type Props = DiagramLinks & {
-  presentation: AssetFocus;
-  models: string;
-  flat: () => void;
-  nodes: TopologyNode[];
-  edges: Edge[];
-  selection?: string;
-  focusRequest?: { id: string };
-  onSelect: (id?: string) => void;
-  onContext: (id: string, x: number, y: number) => void;
-  ref: Ref<SpatialControls>;
+export type SpatialControls = {
+  reset(): void;
+  zoomBy(factor: number): void;
+  frame(ids: string[], auto?: boolean): void;
+  stop(): void;
 };
+export type SpatialActivity = {
+  wires: Map<
+    string,
+    { color: string; reverse: boolean; pulse: boolean; label: string }
+  >;
+  focus?: Set<string>;
+  source?: string;
+  target?: string;
+  severity?: number;
+  paused: boolean;
+};
+type Props = DiagramLinks &
+  (
+    | {
+        presentation: AssetFocus;
+        models: string;
+        flat: () => void;
+        activity?: never;
+      }
+    | {
+        activity: SpatialActivity;
+        presentation?: never;
+        models?: never;
+        flat?: never;
+      }
+  ) & {
+    nodes: TopologyNode[];
+    edges: Edge[];
+    selection?: string;
+    focusRequest?: { id: string };
+    onSelect: (id?: string) => void;
+    onContext: (id: string, x: number, y: number) => void;
+    ref: Ref<SpatialControls>;
+  };
 type Point = { x: number; y: number };
 const coords = (list: Point[]) =>
   list.map((p) => p.x.toFixed(2) + "," + p.y.toFixed(2)).join(" ");
@@ -46,6 +74,7 @@ const paint = (wire?: string) =>
 
 export default function SpatialView({
   presentation,
+  activity,
   models,
   flat,
   nodes,
@@ -60,7 +89,8 @@ export default function SpatialView({
   ref,
   focusRequest,
 }: Props) {
-  const featured = presentation.current;
+  const featured = presentation?.current;
+  const reduced = useReducedMotion();
   const id = useId();
   const [camera, setCamera] = useState(defaultCamera);
   const [pointed, setPointed] = useState<string>();
@@ -79,7 +109,7 @@ export default function SpatialView({
     pan: boolean;
     scale: number;
   } | null>(null);
-  const frame = useRef(0);
+  const dragFrame = useRef(0);
   const layout = useMemo(() => spatialLayout(nodes), [nodes]);
   const scene = useMemo(
     () => spatialScene(layout, edges, camera),
@@ -89,11 +119,66 @@ export default function SpatialView({
   const { svg, viewBox, compact } = viewport;
   function reset() {
     previous.current = null;
+    saved.current = null;
     setCamera(defaultCamera);
     viewport.reset();
   }
-  useImperativeHandle(ref, () => ({ reset, zoomBy: viewport.zoomBy }));
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useImperativeHandle(ref, () => ({
+    reset,
+    zoomBy: viewport.zoomBy,
+    stop: () => {
+      viewport.interrupt();
+      saved.current = null;
+    },
+    frame,
+  }));
+  useEffect(() => {
+    const current = svg.current;
+    if (!activity || !current) return;
+    function sync() {
+      if (activity?.paused || document.hidden) current?.pauseAnimations();
+      else current?.unpauseAnimations();
+    }
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [activity?.paused, svg]);
+  const saved = useRef<typeof viewport.live.current | null>(null);
+  function frame(ids: string[], auto = false) {
+    if (!ids.length) {
+      if (saved.current) viewport.moveTo(saved.current, auto ? 1.9 : 0.78);
+      saved.current = null;
+      return;
+    }
+    const points = scene.devices
+      .filter((d) => ids.includes(d.node.id))
+      .map((d) => d.point);
+    if (!points.length) return;
+    saved.current ??= viewport.live.current;
+    const xs = points.map((p) => p.x),
+      ys = points.map((p) => p.y);
+    const x = Math.min(...xs),
+      y = Math.min(...ys),
+      w = Math.max(...xs) - x,
+      h = Math.max(...ys) - y;
+    const { fit, size } = viewport;
+    const zoom = fit
+      ? Math.min(
+          size.width / (w + 470),
+          size.height / (h + 315),
+          Math.max(1.12, fit * 1.35),
+        ) / fit
+      : 1;
+    viewport.moveTo(
+      {
+        x: x + w / 2 - viewport.center.x,
+        y: y + h / 2 - viewport.center.y - 30,
+        zoom: clamp(zoom, 1, 24),
+      },
+      auto ? 2.2 : 1.05,
+    );
+  }
+  useEffect(() => () => cancelAnimationFrame(dragFrame.current), []);
   function locate(id: string) {
     const item = scene.devices.find((n) => n.node.id === id)?.point;
     if (!item) return;
@@ -108,7 +193,7 @@ export default function SpatialView({
   function pick(id: string) {
     if (locked) return;
     onSelect(id);
-    locate(id);
+    if (!activity) locate(id);
   }
   useEffect(() => {
     if (focusRequest) locate(focusRequest.id);
@@ -131,9 +216,9 @@ export default function SpatialView({
     const action = drag.current;
     if (!action) return;
     drag.current = null;
-    if (frame.current) {
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
+    if (dragFrame.current) {
+      cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = 0;
       paintDrag(action);
     }
     if (action.pan && moved.current) viewport.commit();
@@ -195,6 +280,7 @@ export default function SpatialView({
           : ""),
       (target) => {
         if (
+          presentation &&
           (n.data.kind === "container" || n.data.kind === "vm") &&
           target instanceof SVGGraphicsElement
         ) {
@@ -209,6 +295,7 @@ export default function SpatialView({
       className={styles.world}
       data-present={!!featured}
       data-return={!!featured?.closing}
+      data-observing={!!activity}
     >
       <div inert={!!featured} className={styles.environment}>
         <div
@@ -254,9 +341,9 @@ export default function SpatialView({
             }
             action.dx = dx;
             action.dy = dy;
-            if (!frame.current)
-              frame.current = requestAnimationFrame(() => {
-                frame.current = 0;
+            if (!dragFrame.current)
+              dragFrame.current = requestAnimationFrame(() => {
+                dragFrame.current = 0;
                 paintDrag(action);
               });
           }}
@@ -295,6 +382,26 @@ export default function SpatialView({
           >
             <AssetModels id={id} camera={camera} compact={compact} />
             <defs>
+              {activity?.severity && (
+                <filter
+                  id={id + "-target"}
+                  x="-25%"
+                  y="-35%"
+                  width="150%"
+                  height="170%"
+                  colorInterpolationFilters="sRGB"
+                >
+                  <feColorMatrix
+                    values={
+                      activity.severity === 1
+                        ? ".52 1.18 .43 0 .13 .10 .27 .19 0 -.048 .09 .26 .18 0 -.002 0 0 0 1 0"
+                        : activity.severity === 2
+                          ? ".52 1.18 .43 0 .13 .31 .70 .32 0 .02 .09 .23 .16 0 -.01 0 0 0 1 0"
+                          : ".23 .32 .16 0 .06 .2 .64 .27 0 .14 .47 .9 .57 0 .18 0 0 0 1 0"
+                    }
+                  />
+                </filter>
+              )}
               <linearGradient id={id + "-coat"} x2=".7" y2="1">
                 <stop stopColor="#fff" stopOpacity=".22" />
                 <stop offset="1" stopColor="#2f4869" stopOpacity=".05" />
@@ -307,6 +414,7 @@ export default function SpatialView({
                 <g
                   key={node.id}
                   className={styles.tile}
+                  data-dim={activity?.focus && !activity.focus.has(node.id)}
                   data-selected={node.id === selection || node.id === pointed}
                   style={paint(
                     colors.get(node.id) ??
@@ -360,23 +468,93 @@ export default function SpatialView({
               const address = edge.data?.address as string | undefined,
                 wire = colors.get(edge.source) ?? "var(--route-line)";
               const points = coords([source, target]);
+              const signal = activity?.wires.get(edge.id);
+              const pulse = signal?.pulse && !reduced;
+              const gradient = id + "-wire-" + edge.id;
+              const a = signal?.reverse ? target : source,
+                b = signal?.reverse ? source : target;
+              const dx = b.x - a.x,
+                dy = b.y - a.y;
               return (
                 <g
                   key={edge.id}
                   data-wire={edge.id}
                   className={styles.wire}
                   data-selected={selected}
-                  style={paint(wire)}
-                  {...(owner
+                  style={paint(signal?.color ?? wire)}
+                  data-dim={activity?.focus && !signal?.pulse}
+                  data-flow={
+                    signal?.pulse ? "pulse" : signal ? "active" : undefined
+                  }
+                  {...(activity || owner
                     ? control(
                         edge.id,
-                        "定位端口 " + (address || edge.id),
-                        (el) => onPort(owner, edge.id, el),
+                        activity
+                          ? (signal?.label ?? "查看接口流量")
+                          : "定位端口 " + (address || edge.id),
+                        (el) => onPort(owner ?? edge.source, edge.id, el),
                       )
                     : {})}
                 >
                   <polyline points={points} className={styles.socketZone} />
-                  <polyline points={points} className={styles.cord} />
+                  {pulse && (
+                    <linearGradient
+                      id={gradient}
+                      gradientUnits="userSpaceOnUse"
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                    >
+                      <stop
+                        offset="0"
+                        stopColor={signal.color}
+                        stopOpacity=".57"
+                      />
+                      <stop offset=".24" stopColor={signal.color} />
+                      <stop offset=".32" stopColor="#fffbef" />
+                      <stop
+                        offset=".335"
+                        stopColor={signal.color}
+                        stopOpacity=".57"
+                      />
+                      <animateTransform
+                        attributeName="gradientTransform"
+                        type="translate"
+                        from={-0.32 * dx + " " + -0.32 * dy}
+                        to={0.68 * dx + " " + 0.68 * dy}
+                        dur="2.4s"
+                        repeatCount="indefinite"
+                      />
+                    </linearGradient>
+                  )}
+                  <polyline
+                    points={points}
+                    className={styles.cord}
+                    style={
+                      pulse ? { stroke: "url(#" + gradient + ")" } : undefined
+                    }
+                  />
+                  {pulse && (
+                    <circle
+                      r={5.5}
+                      className={styles.particle}
+                      pointerEvents="none"
+                    >
+                      <animateMotion
+                        path={"M" + coords([a]) + "L" + coords([b])}
+                        dur="2.4s"
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        values="0;1;1;0"
+                        keyTimes="0;.05;.95;1"
+                        dur="2.4s"
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                  )}
                   {[source, target].map(({ x, y }, i) => (
                     <g
                       key={i + ":" + String(active)}
@@ -400,6 +578,9 @@ export default function SpatialView({
             <path
               className={styles.leaders}
               d={scene.labels
+                .filter(
+                  ({ node }) => !activity?.focus || activity.focus.has(node.id),
+                )
                 .map(({ anchor, box }) => {
                   const x = clamp(anchor.x, box.x + 10, box.x + box.width - 10);
                   const y = clamp(anchor.y, box.y, box.y + box.height);
@@ -418,6 +599,7 @@ export default function SpatialView({
                     data-switch-id={node.id}
                     transform={transform}
                     className={styles.dock}
+                    data-dim={activity?.focus && !activity.focus.has(node.id)}
                     {...surface(node.id)}
                   >
                     <use
@@ -440,6 +622,9 @@ export default function SpatialView({
                   data-model-id={node.id}
                   data-active={selected}
                   className={styles.object}
+                  data-dim={activity?.focus && !activity.focus.has(node.id)}
+                  data-target={activity?.target === node.id}
+                  data-source={activity?.source === node.id}
                 >
                   <title>{node.data.label + " " + node.data.secondary}</title>
                   <g data-housing="" transform={transform}>
@@ -452,7 +637,14 @@ export default function SpatialView({
                         strokeWidth={2}
                       />
                     )}
-                    <use href={modelRef(id, node.data.kind, selected)} />
+                    <use
+                      href={modelRef(id, node.data.kind, selected)}
+                      filter={
+                        activity?.target === node.id && activity.severity
+                          ? "url(#" + id + "-target)"
+                          : undefined
+                      }
+                    />
                     {/* Keep a stable hit surface while the selected model changes materials. */}
                     <rect
                       x={-36}
@@ -479,6 +671,7 @@ export default function SpatialView({
                   key={node.id}
                   aria-hidden="true"
                   className={styles.name}
+                  data-dim={activity?.focus && !activity.focus.has(node.id)}
                   transform={`translate(${x} ${y})`}
                   data-active={active}
                   data-related={related}
@@ -521,6 +714,7 @@ export default function SpatialView({
               <g
                 key={node.id}
                 className={styles.caption}
+                data-dim={activity?.focus && !activity.focus.has(node.id)}
                 transform={`translate(${x} ${y})`}
                 style={paint(colors.get(node.id))}
                 {...surface(node.id)}
@@ -563,7 +757,7 @@ export default function SpatialView({
           </button>
         </div>
       </div>
-      {featured && (
+      {featured && presentation && (
         <AssetShowcase
           camera={camera}
           nodes={nodes}

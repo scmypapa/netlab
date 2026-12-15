@@ -253,7 +253,7 @@ function Workbench({ id }: { id: string }) {
     () => new Map(spec.networks.map((n) => [n.id, n.name])),
     [spec.networks],
   );
-  const layout = useTopology(spec, templates, view === "topology");
+  const layout = useTopology(spec, templates, view === "topology" || traffic);
   const graph = useMemo(
     () => ({
       edges: layout.data?.edges ?? [],
@@ -1145,6 +1145,8 @@ function Workbench({ id }: { id: string }) {
             ) : traffic ? (
               <Suspense fallback={<Loading />}>
                 <TrafficWorkspace
+                  graph={graph}
+                  colors={colors}
                   environment={environment}
                   onView={
                     canCompose

@@ -261,3 +261,47 @@
   text-rendering: optimizeSpeed;
   stroke: none;
 }
+
+.world[data-observing="true"] {
+  animation: none;
+}
+.world[data-observing="true"] .viewport {
+  inset: 0;
+}
+.world[data-observing="true"] .turn {
+  display: none;
+}
+.world[data-observing="true"] [data-dim] {
+  transition: opacity 260ms ease;
+}
+.world[data-observing="true"] [data-dim="true"]:not(:hover) {
+  opacity: 0.19;
+}
+.world[data-observing="true"] .name[data-dim="true"]:not(:hover),
+.world[data-observing="true"] .caption[data-dim="true"]:not(:hover) {
+  opacity: 0;
+}
+.wire[data-flow] .cord {
+  stroke: var(--wire);
+}
+.wire[data-flow="pulse"] .cord {
+  stroke-width: 3.25;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--wire) 60%, transparent));
+}
+.wire .particle {
+  fill: var(--wire);
+  stroke: #fff;
+  stroke-width: 1.25;
+  filter: drop-shadow(0 0 5px var(--wire));
+}
+.object[data-source="true"] use {
+  filter: drop-shadow(0 0 4px var(--accent));
+}
+.object[data-target="true"] [data-housing] {
+  filter: drop-shadow(0 0 5px var(--flow-target, var(--accent)));
+}
+@media (prefers-reduced-motion: reduce) {
+  .world[data-observing="true"] [data-dim] {
+    transition: none;
+  }
+}

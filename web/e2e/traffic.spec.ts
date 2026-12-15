@@ -287,6 +287,8 @@ const initialFlows: Flow[] = [
   }),
 ];
 const alert: Schema<"SecurityAlert"> = {
+  sourceAssetName: "YINYU-WIN7",
+  destinationAssetName: "YINYU-OA01",
   id: 101,
   environmentId: "env",
   nodeId: "node-a",
@@ -541,36 +543,6 @@ test("进度事件只刷新任务状态，终态同步关联资源", async ({ pa
   }
 });
 
-test("切换分析视图停止隐藏查询，返回概览恢复实时刷新", async ({ page }) => {
-  await page.clock.install();
-  const { requests } = await fixture(page);
-  await open(page);
-  const count = (suffix: string) =>
-    requests.filter(({ url }) => url.pathname.endsWith(suffix)).length;
-  await page.clock.fastForward(11_000);
-  expect(count("/packets")).toBe(0);
-  expect(count("/traffic")).toBeGreaterThan(1);
-  expect(count("/metrics")).toBeGreaterThan(0);
-  expect(
-    requests
-      .find(({ url }) => url.pathname.endsWith("/metrics"))!
-      .url.searchParams.get("metrics"),
-  ).toBe("receive,transmit");
-  await page.getByRole("button", { name: "查看报文", exact: true }).click();
-  await expect.poll(() => count("/packets")).toBeGreaterThan(0);
-  const history = count("/metrics"),
-    flows = count("/traffic");
-  await page.clock.fastForward(11_000);
-  expect(count("/traffic")).toBe(flows);
-  expect(count("/metrics")).toBe(history);
-  await page.getByRole("button", { name: /^告警 \d/ }).click();
-  const packets = count("/packets");
-  await page.clock.fastForward(11_000);
-  expect(count("/packets")).toBe(packets);
-  await page.getByRole("button", { name: "返回流量概览", exact: true }).click();
-  await expect.poll(() => count("/traffic")).toBeGreaterThan(flows);
-});
-
 test("离开概览会取消在途历史请求", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   await fixture(page);
@@ -606,150 +578,90 @@ test("离开概览会取消在途历史请求", async ({ page }) => {
     release();
   }
 });
-const connection = (page: Page, left = "DC01", right = "YINYU-WIN7") =>
-  page
-    .getByRole("region", { name: "资产通信图" })
-    .getByRole("group", { name: new RegExp(`${left} ↔ ${right}`) });
-async function clickConnection(page: Page) {
-  await connection(page).scrollIntoViewIfNeeded();
-  await expect(page.locator("[data-smart-edge-placeholder]")).toHaveCount(0);
-  const point = await connection(page)
-    .locator(".react-flow__edge-interaction")
-    .evaluate((element) => {
-      const path = element as SVGPathElement;
-      const length = path.getTotalLength(),
-        matrix = path.getScreenCTM()!;
-      const edge = element.closest(".react-flow__edge")!;
-      for (let distance = length / 2; distance < length * 1.5; distance += 3) {
-        const point = path.getPointAtLength(distance % length);
-        const screen = new DOMPoint(point.x, point.y).matrixTransform(matrix);
-        if (
-          document
-            .elementFromPoint(screen.x, screen.y)
-            ?.closest(".react-flow__edge") === edge
-        )
-          return { x: screen.x, y: screen.y };
-      }
-      const middle = path.getPointAtLength(length / 2),
-        screen = new DOMPoint(middle.x, middle.y).matrixTransform(matrix);
-      throw new Error(
-        "连接没有可点击的独立线段：" +
-          JSON.stringify({
-            path: path.getAttribute("d"),
-            screen: { x: screen.x, y: screen.y },
-            hit: document
-              .elementFromPoint(screen.x, screen.y)
-              ?.outerHTML.slice(0, 250),
-            viewport: edge
-              .closest(".react-flow")
-              ?.getBoundingClientRect()
-              .toJSON(),
-            svgZ: getComputedStyle(edge.parentElement!).zIndex,
-          }),
-      );
-    });
-  await page.mouse.click(point.x, point.y);
-}
 const packetCalls = (
   requests: Awaited<ReturnType<typeof fixture>>["requests"],
 ) => requests.filter(({ url }) => url.pathname.endsWith("/packets"));
 
-test("设计迁移：通信对象直接联动报文，图例单选，详情复用弹窗", async ({
-  page,
-}) => {
-  const { requests } = await fixture(page);
-  await page.goto("/environments/env?view=traffic");
-  const graph = page.getByRole("region", { name: "资产通信图" });
-  const packets = page.getByRole("region", { name: "所选对象报文" });
-  await expect(graph).toBeVisible();
-  await expect(packets).toHaveCount(0);
-  const legend = page.getByLabel("流量资产筛选");
-  await legend.getByRole("button", { name: "DC01", exact: true }).click();
-  await expect(
-    legend.getByRole("button", { name: "DC01", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    legend.getByRole("button", { name: "YINYU-OA01", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await legend.getByRole("button", { name: "DC01", exact: true }).click();
-  await expect(
-    legend.getByRole("button", { name: "DC01", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
-  await graph.locator('.react-flow__node[data-id="dc"]').click();
-  await expect(packets).toBeVisible();
-  await expect(packets).toContainText("DC01 · 报文");
-  await expect
-    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("assetId"))
-    .toBe("dc");
-  await packets
-    .getByRole("grid", { name: "报文列表" })
-    .getByRole("row")
-    .nth(1)
-    .click();
-  const detail = page.getByRole("dialog", { name: /^报文/ });
-  await expect(detail.getByLabel("报文协议层")).toBeVisible();
-  await expect(detail.getByLabel("报文字节")).toBeVisible();
-  await page.getByRole("button", { name: "关闭报文详情" }).click();
-  await expect(detail).toHaveCount(0);
-  await page.getByRole("button", { name: "关闭报文", exact: true }).click();
-  await expect(packets).toHaveCount(0);
-  await expect(graph).toBeVisible();
-  expect(requests.filter(({ method }) => method !== "GET")).toEqual([]);
-  await page.screenshot({
-    path: test.info().outputPath("traffic-overview.png"),
-    fullPage: true,
-  });
-});
-
-test("点连接直接分析报文，协议与字节双向联动，键盘可选择连接和帧", async ({
-  page,
-}) => {
+test("沿场景原线显示告警，点击后关联报文并返回", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 950 });
   const { state, requests } = await fixture(page);
-  state.packetReply = (url) =>
-    url.searchParams.get("assetId") === "dc"
-      ? state.packets
-          .filter((packet) => packet.protocol === "UDP")
-          .map((packet) => ({
-            ...packet,
-            assetId: "dc",
-            interfaceId: "nic-dc",
-          }))
-      : state.packets;
+  state.alerts = [
+    {
+      ...alert,
+      sourceAssetId: "web",
+      sourceAssetName: "ubuntu-web01",
+      source: "172.22.1.15",
+      interfaceId: "nic-web-internal",
+    },
+    ...[
+      "TLS certificate expired",
+      "Unexpected DNS response",
+      "HTTP invalid host",
+      "TLS unknown issuer",
+    ].map((signature, i) => ({
+      ...alert,
+      id: 90 - i,
+      signature,
+      severity: (i % 2) + 2,
+      lastSeen: timestamp(-(i + 1) * 160000),
+      firstSeen: timestamp(-(i + 1) * 160000),
+      count: i + 1,
+    })),
+  ];
+  state.packets = state.packets
+    .filter((p) => p.protocol === "TCP")
+    .map((p) => ({
+      ...p,
+      source: "172.22.1.15",
+      assetId: "web",
+      interfaceId: "nic-web-internal",
+    }));
   await open(page);
-  await clickConnection(page);
-  await expect
-    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("assetId"))
-    .toBe("dc");
-  const edgeQuery = packetCalls(requests).at(-1)!.url.searchParams;
-  expect(edgeQuery.get("networkId")).toBe("internal");
-  expect(edgeQuery.get("filter")).toBe(
-    "(ip.addr == 172.22.1.21 || eth.addr == 02:00:00:00:00:04)",
+  await expect(page.getByText(alert.signature).first()).toBeVisible();
+  await expect(page.locator("[data-wire]")).toHaveCount(2);
+  await expect(page.locator('[data-flow="pulse"]')).toHaveAttribute(
+    "data-wire",
+    "nic-web-internal",
   );
-  const table = page.getByRole("grid", { name: "报文列表" });
-  await expect(table.getByRole("row")).toHaveCount(10);
-  expect(requests.some(({ url }) => /\/packets\/.+/.test(url.pathname))).toBe(
-    false,
+  await expect(page.locator("[data-target=true]")).toHaveAttribute(
+    "aria-label",
+    /YINYU-OA01/,
   );
+  await expect(page.locator("animateMotion")).toHaveCount(1);
+  await page.getByText("Unexpected DNS response").first().hover();
+  await expect(page.locator('[data-flow="pulse"]')).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await expect(page.locator('[data-flow="pulse"]')).toHaveCount(1);
+  await page.screenshot({
+    path: test.info().outputPath("overview.png"),
+    animations: "disabled",
+  });
+  expect(packetCalls(requests)).toHaveLength(0);
+  await page.locator('[data-flow="pulse"]').press("Enter");
   await expect(
-    page.getByRole("button", { name: "开始抓包", exact: true }),
-  ).toHaveCount(0);
-  expect(requests.filter(({ method }) => method === "POST")).toHaveLength(0);
-  const row = table.getByRole("row").filter({ hasText: "UDP frame 4 ·" });
-  await row.focus();
-  await row.press("Home");
-  await row.press("ArrowDown");
-  await expect(
-    table.getByRole("row").filter({ hasText: "UDP frame 8 ·" }),
-  ).toHaveAttribute("aria-selected", "true");
-  await table
-    .getByRole("row")
-    .filter({ hasText: "UDP frame 8 ·" })
-    .press("Enter");
-  await expect(
-    page
-      .getByLabel("报文协议层")
-      .getByRole("button", { name: "Frame 8: 54 bytes", exact: true }),
+    page.getByRole("grid").locator("tbody tr").first(),
   ).toBeVisible();
+  await expect(page.locator("[data-target=true]").first()).toBeInViewport();
+  await expect(page.getByText("持续记录")).toBeInViewport();
+  await expect
+    .poll(() =>
+      page
+        .locator("[data-wire]")
+        .first()
+        .evaluate((el) => (el as SVGElement).ownerSVGElement!.style.transform),
+    )
+    .toBe("");
+  await page.screenshot({
+    path: test.info().outputPath("detail.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("grid").locator("tbody tr").first().click();
+  const query = packetCalls(requests).at(-1)!.url.searchParams;
+  expect(query.get("interfaceId")).toBe("nic-web-internal");
+  expect(query.get("networkId")).toBe("internal");
+  expect(query.get("filter")).toContain("tcp.port == 80");
+  await expect(page.getByLabel("报文协议层")).toContainText(alert.signature);
+  await expect(page.getByText("Ethernet II").first()).toBeVisible();
   await page
     .getByRole("button", {
       name: "Destination: 00:11:22:33:44:55",
@@ -762,7 +674,7 @@ test("点连接直接分析报文，协议与字节双向联动，键盘可选�
   await page.getByRole("button", { name: "字节 26，ac", exact: true }).click();
   await expect(
     page.getByRole("button", {
-      name: "Source Address: 172.22.1.21",
+      name: "Source Address: 172.22.1.15",
       exact: true,
     }),
   ).toHaveAttribute("data-selected", "true");
@@ -772,91 +684,22 @@ test("点连接直接分析报文，协议与字节双向联动，键盘可选�
   await expect(
     page.getByRole("button", { name: "字节 27，16", exact: true }),
   ).toBeFocused();
-  await page.getByRole("button", { name: "Ethernet II", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Ethernet II", exact: true }),
-  ).toHaveAttribute("aria-expanded", "false");
-  await page
-    .getByRole("button", { name: "Ethernet II", exact: true })
-    .press("ArrowRight");
-  await expect(
-    page.getByRole("button", { name: "Ethernet II", exact: true }),
-  ).toHaveAttribute("aria-expanded", "true");
-  await page.getByRole("button", { name: "关闭报文详情" }).click();
-  await connection(page).focus();
-  await page.keyboard.press("Escape");
-  await connection(page).focus();
-  await page.keyboard.press("Enter");
-  await expect(connection(page)).toHaveClass(/selected/);
-  await page.keyboard.press("Escape");
-  await expect(connection(page)).not.toHaveClass(/selected/);
-  await page
-    .getByRole("region", { name: "资产通信图" })
-    .locator('.react-flow__node[data-id="web"]')
-    .press("Enter");
-  await expect
-    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("assetId"))
-    .toBe("web");
-  const assetQuery = packetCalls(requests).at(-1)!.url.searchParams;
-  expect(assetQuery.get("networkId")).toBeNull();
-  expect(assetQuery.get("filter")).toBeNull();
-});
 
-test("风险在同一工作台筛选、分页并直接定位关联报文", async ({ page }) => {
-  const { state, requests } = await fixture(page);
-  const payload = Buffer.from("GET / HTTP/1.1\r\nHost: lab.example\r\n\r\n");
-  state.packets[1] = {
-    ...frame(2, false),
-    protocol: "HTTP",
-    transportProtocol: "TCP",
-    length: 54 + payload.length,
-    capturedLength: 54 + payload.length,
-    summary: "GET / HTTP/1.1 · Host: lab.example",
-  };
-  state.olderAlerts = [
-    { ...alert, id: 99, signature: "ET WEB_SERVER Earlier request" },
-  ];
-  state.packetReply = (url) =>
-    url.searchParams.get("filter")?.includes("tcp.port")
-      ? state.packets.filter(
-          (packet) => (packet.transportProtocol ?? packet.protocol) === "TCP",
-        )
-      : state.packets;
-  await open(page, "packets");
-  await expect(
-    page
-      .getByRole("row")
-      .filter({ hasText: "GET / HTTP/1.1 ·" })
-      .getByLabel("关联高风险"),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "高风险", exact: true }).click();
-  await expect(page.getByRole("table", { name: "告警记录" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "资产通信图" })).toHaveCount(0);
-  await page.getByRole("button", { name: "更早告警", exact: true }).click();
-  await expect(
-    page.getByRole("row").filter({ hasText: "ET WEB_SERVER Earlier request" }),
-  ).toBeVisible();
-  await page
-    .getByRole("row")
-    .filter({ hasText: "ET WEB_SERVER Suspicious request" })
-    .press("Enter");
-  await expect(page.getByRole("grid", { name: "报文列表" })).toBeVisible();
-  await expect
-    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("filter"))
-    .toContain("tcp.port == 50000");
-  const query = packetCalls(requests).at(-1)!.url.searchParams;
-  expect(query.get("filter")).toContain("tcp.port == 80");
-  expect(query.get("assetId")).toBeNull();
-  expect(query.get("interfaceId")).toBe("nic-win7");
-  expect(query.get("networkId")).toBe("internal");
-  expect(query.get("start")).toBe(alert.firstSeen);
-  await page.getByRole("row").filter({ hasText: "GET / HTTP/1.1 ·" }).click();
-  await expect(page.getByLabel("报文协议层")).toContainText(alert.signature);
-  await expect(
-    page.getByRole("button", { name: "通信分析", exact: true }),
-  ).toHaveCount(0);
-});
+  await page.screenshot({
+    path: test.info().outputPath("packets.png"),
+    animations: "disabled",
+  });
 
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("关联报文", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("grid").locator("tbody tr").first(),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "关闭报文" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("关联报文", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-flow="pulse"]')).toBeFocused();
+});
 test("读取更早报文暂停实时头页，继续实时清分页，修改过滤器清旧帧", async ({
   page,
 }) => {
@@ -892,13 +735,13 @@ test("读取更早报文暂停实时头页，继续实时清分页，修改过�
   const selected = page.getByRole("row").filter({ hasText: "TCP frame 121 ·" });
   await selected.click();
   await expect(page.getByLabel("报文协议层")).toContainText("Frame 121:");
-  await page.getByRole("button", { name: "关闭报文详情" }).click();
+
   state.packetReply = () => [frame(240, true)];
   await page
     .getByRole("textbox", { name: "报文过滤器" })
     .fill("udp.port == 53");
   await page.clock.fastForward(500);
-  await expect(page.getByRole("dialog", { name: /^报文/ })).toHaveCount(0);
+  await expect(page.getByLabel("报文协议层")).toHaveCount(0);
   await page.getByRole("row").filter({ hasText: "UDP frame 240 ·" }).click();
   await expect(page.getByLabel("报文协议层")).toContainText("Frame 240:");
   expect(
@@ -906,343 +749,152 @@ test("读取更早报文暂停实时头页，继续实时清分页，修改过�
   ).toContain("udp.port == 53");
 });
 
-test("流量刷新保留视角，只呈现环境对象，广播组播归入交换机", async ({
-  page,
-}) => {
-  const { state } = await fixture(page);
-  await page.clock.install();
+test("网段内只标识设备，切换连接和筛选后保留选中对象", async ({ page }) => {
+  const { state, requests } = await fixture(page);
+  state.olderAlerts = [
+    { ...alert, id: 80, signature: "Earlier event", severity: 1 },
+  ];
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
   const graph = page.getByRole("region", { name: "资产通信图" });
-  await expect(
-    graph.getByRole("group", { name: "Entry LAN", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    graph.getByRole("group", { name: "Internal LAN", exact: true }),
-  ).toHaveCount(1);
-  await expect(
-    graph.getByRole("group", { name: "ff02::fb", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    graph.getByRole("group", { name: "02:00:00:00:00:04", exact: true }),
-  ).toHaveCount(0);
-  await page
-    .locator("[data-traffic-workspace]")
-    .getByRole("button", { name: "放大通信图" })
-    .click();
-  const box = (await graph.boundingBox())!;
-  await page.mouse.move(box.x + 35, box.y + box.height - 45);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 78, box.y + box.height - 70, { steps: 4 });
-  await page.mouse.up();
-  const viewport = await graph
-    .locator(".react-flow__viewport")
-    .getAttribute("style");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(graph.locator(".react-flow__viewport")).toHaveAttribute(
-    "style",
-    viewport!,
+  await expect(graph.locator("[data-target=true]")).toHaveAttribute(
+    "aria-label",
+    /YINYU-OA01/,
   );
-  const positions = await graph
-    .locator(".react-flow__node")
-    .evaluateAll((nodes) =>
-      Object.fromEntries(
-        nodes.map((node) => [
-          node.getAttribute("data-id"),
-          (node as HTMLElement).style.transform,
-        ]),
-      ),
-    );
-  expect(new Set(Object.values(positions)).size).toBe(
-    Object.keys(positions).length,
-  );
-  const rectangles = await graph
-    .locator(".react-flow__node")
-    .evaluateAll((nodes) =>
-      nodes.map((node) => ({
-        id: node.getAttribute("data-id"),
-        ...node.getBoundingClientRect().toJSON(),
-      })),
-    );
-  const overlaps: string[] = [];
-  for (let i = 0; i < rectangles.length; i++)
-    for (let j = i + 1; j < rectangles.length; j++) {
-      const a = rectangles[i],
-        b = rectangles[j];
-      if (
-        assets.some(
-          (asset) =>
-            (asset.id === a.id && asset.interfaces[0].networkId === b.id) ||
-            (asset.id === b.id && asset.interfaces[0].networkId === a.id),
-        )
-      )
-        continue;
-      if (
-        a.left < b.right &&
-        a.right > b.left &&
-        a.top < b.bottom &&
-        a.bottom > b.top
-      )
-        overlaps.push(`${a.id}/${b.id}`);
-    }
-  expect(overlaps).toEqual([]);
-  state.flows = [
-    ...state.flows,
-    flow("172.22.1.18", "203.0.113.88", {
-      sourceAssetId: "oa",
-      networkId: "internal",
-    }),
-  ];
-  await page.clock.fastForward(5500);
-  await expect(
-    graph.getByRole("group", { name: "203.0.113.88", exact: true }),
-  ).toHaveCount(0);
-  await expect(graph.locator(".react-flow__viewport")).toHaveAttribute(
-    "style",
-    viewport!,
-  );
-  const after = await graph
-    .locator(".react-flow__node")
-    .evaluateAll((nodes) =>
-      Object.fromEntries(
-        nodes.map((node) => [
-          node.getAttribute("data-id"),
-          (node as HTMLElement).style.transform,
-        ]),
-      ),
-    );
-  for (const id of Object.keys(positions))
-    expect(after[id]).toBe(positions[id]);
-  expect(new Set(Object.values(after)).size).toBe(Object.keys(after).length);
-  await page
-    .locator("[data-traffic-workspace]")
-    .getByRole("button", { name: "适应画布", exact: true })
-    .click();
-  const request = page.waitForRequest((request) =>
-    new URL(request.url()).pathname.endsWith("/packets"),
-  );
-  await graph
-    .getByRole("group", { name: "Entry LAN", exact: true })
-    .locator("header")
-    .click();
-  await page.clock.fastForward(500);
-  const query = new URL((await request).url()).searchParams;
-  expect(query.get("networkId")).toBe("entry");
-  expect(query.get("filter")).toBeNull();
-});
-
-test("全屏覆盖整个分析台且菜单、协议选择和对话框仍可用", async ({ page }) => {
-  await fixture(page);
-  await open(page, "packets");
-  await page.getByRole("button", { name: "全屏分析", exact: true }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document.fullscreenElement?.hasAttribute("data-traffic-workspace"),
-      ),
-    )
-    .toBe(true);
-  await page.getByRole("textbox", { name: "趋势范围", exact: true }).click();
-  await expect(
-    page.getByRole("option", { name: "24 小时", exact: true }),
-  ).toBeVisible();
+  await expect(graph.locator("[data-wire]")).toHaveCount(2);
+  await expect(graph.locator("[data-flow=pulse]")).toHaveCount(0);
+  await page.getByRole("button", { name: "风险筛选" }).click();
+  await page.getByRole("menuitem", { name: "高风险" }).click();
+  await page.getByRole("button", { name: "更早告警" }).click();
+  await expect(page.getByText("Earlier event")).toBeVisible();
   expect(
-    await page
-      .getByRole("option", { name: "24 小时", exact: true })
-      .evaluate((element) => document.fullscreenElement?.contains(element)),
-  ).toBe(true);
-  await page.getByRole("option", { name: "24 小时", exact: true }).click();
-  await page.getByRole("textbox", { name: "协议筛选", exact: true }).click();
-  await expect(
-    page.getByRole("option", { name: "UDP", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("option", { name: "UDP", exact: true }).click();
-  await page.getByRole("button", { name: "分析选项", exact: true }).click();
-  await page.getByRole("menuitem", { name: "已保存抓包", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "已保存抓包", exact: true });
-  await expect(dialog).toBeVisible();
-  expect(
-    await dialog.evaluate((element) =>
-      document.fullscreenElement?.contains(element),
+    requests.some(
+      ({ url }) =>
+        url.searchParams.get("level") === "high" &&
+        url.searchParams.has("before"),
     ),
-  ).toBe(true);
-  await expect(
-    dialog.getByRole("link", { name: "下载抓包", exact: true }),
-  ).toBeVisible();
-  await dialog.locator(".mantine-Modal-close").click();
-  await page.getByRole("button", { name: "退出全屏", exact: true }).click();
+  ).toBeTruthy();
+  await page.getByRole("button", { name: "高风险", exact: true }).click();
+  const scene = graph.getByRole("group", { name: "空间拓扑" });
+  const view = await scene.getAttribute("viewBox");
+  await graph.getByRole("button", { name: /选择 DC01/ }).press("Enter");
+  await expect(scene).not.toHaveAttribute("viewBox", view!);
+  await page.getByRole("button", { name: "搜索记录" }).click();
+  const input = page.getByPlaceholder("名称、地址、角色或协议");
+  await input.fill("UDP");
+  const row = page
+    .locator("aside button")
+    .filter({ hasText: /UDP.*DC01.*YINYU-WIN7/ })
+    .first();
+  await row.press("Enter");
+  await expect(page.getByText("关联报文", { exact: true })).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => document.fullscreenElement))
+    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("assetId"))
+    .toBe("dc");
+  const query = packetCalls(requests).at(-1)!.url.searchParams;
+  expect(query.get("networkId")).toBe("internal");
+  expect(query.get("filter")).toContain("172.22.1.21");
+  await page.getByRole("button", { name: "关闭报文" }).click();
+  await expect(input).toHaveValue("UDP");
+  await expect(row).toBeFocused();
+  await page.getByRole("button", { name: "查看报文" }).click();
+  await expect
+    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("filter"))
     .toBeNull();
+  expect(packetCalls(requests).at(-1)?.url.searchParams.get("assetId")).toBe(
+    "dc",
+  );
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出报文" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.pcapng$/);
+  expect(
+    requests
+      .find(({ url }) => url.pathname.endsWith("/packets/export"))
+      ?.url.searchParams.get("assetId"),
+  ).toBe("dc");
 });
 
-test("桌面日夜主题下概览和报文详情完整呈现", async ({ page }) => {
-  await fixture(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const theme of ["light", "dark"]) {
-    await page.addInitScript(
-      (scheme) => localStorage.setItem("mantine-color-scheme-value", scheme),
-      theme,
-    );
-    for (const width of [1366, 1920, 2560]) {
-      await page.setViewportSize({ width, height: 900 });
-      await open(page);
-      await expect(
-        page.getByRole("region", { name: "环境流量时间轴" }),
-      ).toBeVisible();
-      const graph = page.getByRole("region", { name: "资产通信图" });
-      await expect(
-        graph.locator('.react-flow__node:has([data-kind="asset"])'),
-      ).toHaveCount(assets.length);
-      await page.getByRole("button", { name: "查看报文", exact: true }).click();
-      await page
-        .getByRole("grid", { name: "报文列表" })
-        .getByRole("row")
-        .nth(2)
-        .click();
-      await expect(page.getByLabel("报文协议层")).toContainText("Frame 2:");
-      await expect(page.getByLabel("报文字节")).toBeVisible();
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
-      ).toBe(true);
-      await page.screenshot({
-        path: test.info().outputPath(`packet-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-    }
-  }
+test("大屏自动跟随，手动缩放立即接管，轮询不复位", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.addInitScript(() =>
+    localStorage.setItem("mantine-color-scheme-value", "dark"),
+  );
+  const { state, requests } = await fixture(page);
+  await open(page);
+  const graph = page.getByRole("region", { name: "资产通信图" });
+  const scene = graph.locator("svg[viewBox]:has([data-wire])").first();
+  await expect(scene).toBeVisible();
+  const view = await scene.getAttribute("viewBox");
+  const auto = page.getByRole("button", { name: "自动运镜" });
+  await page.getByRole("button", { name: "全屏分析" }).click();
+  await expect(auto).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("region", { name: "环境流量时间轴" }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() => scene.evaluate((s) => (s as SVGElement).style.transform))
+    .toContain("scale");
+  await page.mouse.move(400, 300);
+  await page.mouse.wheel(0, -220);
+  await expect(auto).toHaveAttribute("aria-pressed", "false");
+  await expect(scene).not.toHaveAttribute("viewBox", view!);
+  const viewport = await scene.getAttribute("viewBox");
+  const hits = () =>
+    requests.filter((r) => r.url.pathname.endsWith("/traffic")).length;
+  const before = hits();
+  state.alerts = [];
+  state.flows = [initialFlows[5]];
+  await expect.poll(hits, { timeout: 8000 }).toBeGreaterThan(before);
+  await expect(scene).toHaveAttribute("viewBox", viewport!);
+  await page.getByRole("button", { name: "恢复全景" }).click();
+  await expect(scene).toHaveAttribute("viewBox", view!);
+  await page.screenshot({
+    path: test.info().outputPath("screen.png"),
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "退出全屏" }).click();
+  await expect(
+    page.getByRole("region", { name: "环境流量时间轴" }),
+  ).toBeInViewport();
+  await expect(page.getByText("持续记录")).toBeInViewport();
+  await page.getByRole("button", { name: "暂停", exact: true }).click();
+  await expect
+    .poll(() => scene.evaluate((s) => (s as SVGSVGElement).animationsPaused()))
+    .toBe(true);
+  await page.screenshot({
+    path: test.info().outputPath("dark.png"),
+    animations: "disabled",
+  });
 });
 
-test("无流量资产不显示，密集连线绕开设备与名称，保留真实环境对象", async ({
+test("缩放速率图限定报文时间，点击标记定位告警，回到实时清除限定", async ({
   page,
 }) => {
-  test.setTimeout(60000);
-  const scene: EnvironmentSpec = {
-    networks: [
-      { id: "dense", name: "海上风电场生产控制网络", cidr: "10.20.0.0/24" },
-    ],
-    routers: [],
-    assets: Array.from({ length: 33 }, (_, i) => ({
-      id: "device-" + i,
-      name: i % 3 ? "风电控制设备 " + i : "工业协议转换与通信控制设备 " + i,
-      templateId: "linux",
-      resources,
-      interfaces: [
-        {
-          id: "nic-" + i,
-          networkId: "dense",
-          address: "10.20.0." + (i + 1),
-          mac: "02:00:00:00:00:" + (i + 1).toString(16).padStart(2, "0"),
-          primary: true,
-        },
-      ],
-    })),
-  };
-  const { state } = await fixture(page, scene);
-  state.alerts = [];
-  state.packets = [];
-  state.flows = scene.assets.slice(1, 32).flatMap((asset, i) => [
-    flow(scene.assets[0].interfaces[0].address, asset.interfaces[0].address, {
-      sourceAssetId: "device-0",
-      destinationAssetId: asset.id,
-      networkId: "dense",
-    }),
-    ...(i > 1
-      ? [
-          flow(
-            scene.assets[i - 1].interfaces[0].address,
-            asset.interfaces[0].address,
-            {
-              sourceAssetId: scene.assets[i - 1].id,
-              destinationAssetId: asset.id,
-              networkId: "dense",
-            },
-          ),
-        ]
-      : []),
-  ]);
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto("/environments/env?view=traffic");
-  const graph = page.getByRole("region", { name: "资产通信图" });
-  await expect(graph.locator(".react-flow__node-trafficAsset")).toHaveCount(32);
-  await expect(
-    graph.locator('.react-flow__node[data-id="device-32"]'),
-  ).toHaveCount(0);
-  await expect(graph.locator(".react-flow__edge")).toHaveCount(
-    state.flows.length,
-  );
-  await expect(graph.locator("[data-smart-edge-placeholder]")).toHaveCount(0);
+  const { requests } = await fixture(page);
+  await open(page);
+  const timeline = page.getByRole("region", { name: "环境流量时间轴" });
+  const chart = timeline.locator("canvas").first();
+  await expect(chart).toBeVisible();
+  await chart.hover();
+  await page.mouse.wheel(0, -180);
   await expect
-    .poll(
-      () =>
-        graph.evaluate((element) => {
-          const nodes = Array.from(
-            element.querySelectorAll(".react-flow__node-trafficAsset"),
-          ).map((node) => ({
-            id: node.getAttribute("data-id"),
-            rect: node.getBoundingClientRect(),
-          }));
-          const labels = Array.from(
-            element.querySelectorAll(".react-flow__node strong"),
-          ).map((node) => node.getBoundingClientRect());
-          const problems: string[] = [];
-          for (const edge of element.querySelectorAll(".react-flow__edge")) {
-            const [source, target] = JSON.parse(edge.getAttribute("data-id")!);
-            const path = edge.querySelector<SVGPathElement>(
-              ".react-flow__edge-path",
-            )!;
-            const length = path.getTotalLength(),
-              matrix = path.getScreenCTM()!;
-            const obstacles = [
-              ...nodes
-                .filter((node) => node.id !== source && node.id !== target)
-                .map((node) => node.rect),
-              ...labels,
-            ];
-            for (let distance = 2; distance < length; distance += 3) {
-              const point = path.getPointAtLength(distance);
-              const screen = new DOMPoint(point.x, point.y).matrixTransform(
-                matrix,
-              );
-              if (
-                obstacles.some(
-                  (rect) =>
-                    screen.x > rect.left + 1 &&
-                    screen.x < rect.right - 1 &&
-                    screen.y > rect.top + 1 &&
-                    screen.y < rect.bottom - 1,
-                )
-              ) {
-                const hit = obstacles.find(
-                  (rect) =>
-                    screen.x > rect.left + 1 &&
-                    screen.x < rect.right - 1 &&
-                    screen.y > rect.top + 1 &&
-                    screen.y < rect.bottom - 1,
-                )!;
-                const obstacle =
-                  nodes.find((node) => node.rect === hit)?.id ?? "label";
-                problems.push(source + "/" + target + " crosses " + obstacle);
-                break;
-              }
-            }
-          }
-          return problems;
-        }),
-      { timeout: 15000 },
+    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.has("start"))
+    .toBeTruthy();
+  const window = packetCalls(requests).at(-1)!.url.searchParams;
+  expect(
+    Date.parse(window.get("end")!) - Date.parse(window.get("start")!),
+  ).toBeLessThan(3660000);
+  await page.getByRole("button", { name: "继续实时" }).click();
+  await timeline.getByRole("button", { name: /Suspicious request/ }).click();
+  await expect(page.getByText("关联报文", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      packetCalls(requests).at(-1)?.url.searchParams.get("interfaceId"),
     )
-    .toEqual([]);
-  const clipped = await graph
-    .locator(".react-flow__node strong")
-    .evaluateAll((labels) =>
-      labels
-        .filter(
-          (label) =>
-            (label as HTMLElement).scrollWidth >
-            (label as HTMLElement).clientWidth + 1,
-        )
-        .map((label) => label.textContent),
-    );
-  expect(clipped).toEqual([]);
+    .toBe("nic-win7");
+  await page.getByRole("button", { name: "继续实时" }).click();
+  await expect(page.getByText("关联报文", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "暂停", exact: true }),
+  ).toBeVisible();
 });

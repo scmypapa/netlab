@@ -121,12 +121,16 @@
 .viewContent > :global(.react-flow) {
   flex: 1;
 }
-.canvas[data-view="traffic"] {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  gap: 10px;
-  overflow: visible;
+.workbench[data-workspace="traffic"] {
+  flex: none;
+  height: var(--workspace-height, 100dvh);
+}
+.workbench[data-workspace="traffic"] .body {
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.canvas[data-view="traffic"] .viewContent {
+  min-height: 0;
 }
 .toolbar {
   min-height: 50px;
@@ -1105,7 +1109,7 @@
   }
 }
 
-.workbench[data-inset="true"] .canvas:not([data-view="traffic"]) {
+.workbench[data-inset="true"] .canvas {
   background: var(--surface);
   box-shadow: none;
   border: 0;

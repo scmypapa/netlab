@@ -1,7 +1,14 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+  useQueries,
+  useQuery,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { api, type Environment } from "../../api/client";
 
+type Page = Awaited<ReturnType<typeof api.environmentPackets>>;
+const combinePages = (queries: UseQueryResult<Page>[]) =>
+  queries.map(({ data, error, isFetching }) => ({ data, error, isFetching }));
 export type PacketFilters = Parameters<typeof api.environmentPackets>[1];
 export function useTrafficObservation(
   environment: Environment,
@@ -38,6 +45,7 @@ export function useTrafficObservation(
       enabled: options.packets,
     })),
     subscribed: options.packets,
+    combine: combinePages,
   });
   const traffic = useQuery({
     queryKey: ["traffic", id],
@@ -57,15 +65,20 @@ export function useTrafficObservation(
     subscribed: options.history,
     refetchInterval: options.paused ? false : 10000,
   });
-  const packets = [
-    ...new Map(
+  const packets = useMemo(
+    () =>
       [
-        ...earlier.flatMap((page) => page.data?.packets ?? []),
-        ...(latest.data?.packets ?? []),
-      ].map((packet) => [packet.id, packet]),
-    ).values(),
-  ].sort(
-    (a, b) => Date.parse(a.time) - Date.parse(b.time) || a.number - b.number,
+        ...new Map(
+          [
+            ...earlier.flatMap((page) => page.data?.packets ?? []),
+            ...(latest.data?.packets ?? []),
+          ].map((packet) => [packet.id, packet]),
+        ).values(),
+      ].sort(
+        (a, b) =>
+          Date.parse(a.time) - Date.parse(b.time) || a.number - b.number,
+      ),
+    [earlier, latest.data],
   );
   const cursor = earlier.length
     ? earlier.at(-1)?.data?.nextCursor

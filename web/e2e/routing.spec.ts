@@ -9,9 +9,8 @@ import {
 } from "../src/features/workbench/networking";
 import { connectRouter, topology } from "../src/features/workbench/topology";
 import {
-  describeEndpoint,
+  trafficEndpoints,
   endpointFilter,
-  selectionMatches,
   selectionNetwork,
 } from "../src/features/workbench/trafficModel";
 
@@ -251,8 +250,9 @@ test("traffic endpoint identities and packet filters stay scoped to their networ
       destinationAssetId: "",
       networkId: "a",
     };
-  const a = describeEndpoint(spec, flow, "source"),
-    b = describeEndpoint(spec, { ...flow, networkId: "b" }, "source");
+  const resolve = trafficEndpoints(spec);
+  const a = resolve(flow, "source"),
+    b = resolve({ ...flow, networkId: "b" }, "source");
   expect(a!.name).toBe("边界路由器");
   expect(b!.name).toBe("现场路由器");
   expect(a!.id).not.toBe(b!.id);
@@ -261,14 +261,7 @@ test("traffic endpoint identities and packet filters stay scoped to their networ
   expect(endpointFilter(spec, [a!.id])).toBe(
     "(ip.addr == 10.0.0.1 || ip.addr == 10.255.0.1)",
   );
-  expect(selectionMatches(spec, selection, { ...flow, networkId: "b" })).toBe(
-    false,
-  );
-  const unknown = describeEndpoint(
-    spec,
-    { ...flow, networkId: undefined },
-    "destination",
-  );
+  const unknown = resolve({ ...flow, networkId: undefined }, "destination");
   expect(unknown).toBeUndefined();
 });
 
