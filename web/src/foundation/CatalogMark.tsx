@@ -1,3 +1,5 @@
+import { ContainerModel } from "./ContainerModel";
+
 type Shape = "environment" | "vm" | "container" | "storage";
 
 // Tiny, reusable silhouettes for long catalogs. These are not 3D previews:
@@ -97,31 +99,8 @@ export function CatalogSymbols() {
             <path d="m17 9 11 5m-14-3 11 5" fill="none" stroke="#7193bd" />
           </g>
         </symbol>
-        <symbol id="nl-container" viewBox="0 0 48 48">
-          <g strokeLinejoin="round" strokeWidth="1">
-            <path
-              d="M3 12 19 5l26 11v21l-16 7L3 33Z"
-              fill="url(#nl-enamel)"
-              stroke="#244d88"
-            />
-            <path
-              d="M3 12 19 5l26 11-16 7Z"
-              fill="url(#nl-aluminum)"
-              stroke="#547fb3"
-            />
-            <path d="M29 23 45 16v21l-16 7Z" fill="#245499" stroke="#224880" />
-            <path
-              d="M7 17v14m4-12v14m4-12v14m4-12v14m4-12v14m3-13v14"
-              stroke="#2357a6"
-              strokeWidth="1.7"
-            />
-            <path
-              d="M33 24v16m8-20v16m-4-14v16"
-              stroke="#d3eaff"
-              strokeWidth="1.2"
-            />
-            <path d="m31 32 4-2m4-2 4-2" stroke="#f7fbff" strokeWidth="1.2" />
-          </g>
+        <symbol id="nl-container" viewBox="-41 -61 82 82">
+          <ContainerModel compact />
         </symbol>
         <symbol id="nl-storage" viewBox="0 0 48 48">
           {[23, 13, 3].map((y) => (

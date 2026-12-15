@@ -1,68 +1,30 @@
 import { memo } from "react";
 import type { TopologyData } from "./topology";
+import { ContainerModel, containerSize } from "../../foundation/ContainerModel";
+import {
+  defaultCamera,
+  panelMatrix,
+  projection,
+  type Camera,
+} from "../../foundation/DeviceHousing";
 
-export type DeviceKind = Exclude<TopologyData["kind"], "network">;
-type XYZ = [number, number, number];
-export interface Camera {
-  yaw: number;
-  pitch: number;
-}
-export const defaultCamera: Camera = { yaw: 45, pitch: 29 };
-
-// One shared orthographic camera, including the full-screen device viewer.
-// Depth orders independent objects. Local x/y/z axes are right/forward/up.
-export function projection({ yaw, pitch }: Camera) {
-  const a = (yaw * Math.PI) / 180,
-    b = (pitch * Math.PI) / 180,
-    c = Math.cos(a),
-    s = Math.sin(a),
-    elevation = Math.sin(b),
-    vertical = Math.cos(b);
-  return ([x, y, z]: XYZ) => {
-    const depth = x * s + y * c;
-    return {
-      x: x * c - y * s,
-      y: depth * elevation - z * vertical,
-      depth: depth * vertical + z * elevation,
-    };
-  };
-}
-
-// Project the panel coordinate frame once. Entire engravings, grilles and
-// port groups then turn together without rebuilding their individual paths.
-export function panelMatrix(
-  project: ReturnType<typeof projection>,
-  origin: XYZ,
-  u: XYZ,
-  v: XYZ,
-) {
-  const o = project(origin),
-    p = project(u),
-    q = project(v);
-  if (p.x * q.y - p.y * q.x < 0.003) return;
-  return (
-    "matrix(" +
-    [p.x, p.y, q.x, q.y, o.x, o.y].map((n) => +n.toFixed(5)).join(" ") +
-    ")"
-  );
-}
-
+type DeviceKind = TopologyData["kind"];
 export const housingSize = {
-  container: { w: 70, d: 36, h: 39 },
+  container: containerSize,
+  network: { w: 84, d: 38, h: 19 },
+  router: { w: 70, d: 70, h: 26 },
   vm: { w: 72, d: 46, h: 40 },
-  router: { w: 70, d: 43, h: 21 },
   external: { w: 56, d: 41, h: 31 },
 } as const;
 export function modelRef(id: string, kind: DeviceKind, selected: boolean) {
   return "#" + id + "-" + kind + (selected ? "-active" : "");
 }
-const devices: DeviceKind[] = ["container", "vm", "router", "external"];
+const chassis = ["vm", "network", "external"] as const;
 const metal = {
-  aluminum: ["#fcfdff", "#b3c8e2"],
-  steel: ["#c7d8ec", "#7995b8"],
+  switch: ["#46baca", "#08778d"],
+  route: ["#5872c2", "#293b79"],
   ice: ["#e8eff8", "#adc3dd"],
   blue: ["#96ccff", "#347dd7"],
-  enamel: ["#579eec", "#143f80"],
   lapis: ["#266cca", "#103367"],
   face: ["#3a546e", "#101f34"],
   carbon: ["#263e5c", "#09172a"],
@@ -74,8 +36,7 @@ const bands = (n: number, draw: (i: number) => string) =>
 const finish = (id: string, material: keyof typeof metal) =>
   "url(#" + id + "-" + material + ")";
 
-// A single reusable symbol per kind and finish. Flat, spatial and miniature
-// views share these outlines; only a focused asset loads the studio artwork.
+// Reuse one projected symbol per kind and finish across the entire topology.
 export const AssetModels = memo(function AssetModels({
   id,
   camera = defaultCamera,
@@ -100,7 +61,33 @@ export const AssetModels = memo(function AssetModels({
         <stop stopColor="#071a37" stopOpacity=".45" />
         <stop offset="1" stopColor="#0a203c" stopOpacity="0" />
       </radialGradient>
-      {devices.flatMap((kind) => {
+      <linearGradient id={id + "-barrel"} x2="1" y2="0">
+        <stop stopColor="#142655" />
+        <stop offset=".24" stopColor="#4567a6" />
+        <stop offset=".46" stopColor="#29437c" />
+        <stop offset=".84" stopColor="#172752" />
+        <stop offset="1" stopColor="#273f7a" />
+      </linearGradient>
+      {[false, true].map((selected) => (
+        <g key={String(selected)}>
+          <g id={modelRef(id, "container", selected).slice(1)}>
+            <ContainerModel
+              camera={camera}
+              selected={selected}
+              compact={compact}
+            />
+          </g>
+          <g id={modelRef(id, "router", selected).slice(1)}>
+            <RouterModel
+              id={id}
+              camera={camera}
+              selected={selected}
+              compact={compact}
+            />
+          </g>
+        </g>
+      ))}
+      {chassis.flatMap((kind) => {
         const { w, d, h } = housingSize[kind];
         const face = panelMatrix(
           project,
@@ -135,12 +122,12 @@ export const AssetModels = memo(function AssetModels({
               />
               {face && (
                 <g transform={face}>
-                  <OverviewPanel {...args} panel="front" reverse={sy < 0} />
+                  <OverviewPanel {...args} panel="front" />
                 </g>
               )}
               {flank && (
                 <g transform={flank}>
-                  <OverviewPanel {...args} panel="side" reverse={sx < 0} />
+                  <OverviewPanel {...args} panel="side" />
                 </g>
               )}
               {lid && (
@@ -162,47 +149,40 @@ const OverviewPanel = memo(function OverviewPanel({
   compact,
   selected,
   panel,
-  reverse = false,
 }: {
   id: string;
-  kind: DeviceKind;
+  kind: (typeof chassis)[number];
   compact: boolean;
   selected: boolean;
   panel: "front" | "side" | "top";
-  reverse?: boolean;
 }) {
   const { w, d, h } = housingSize[kind];
   const top = panel === "top",
     side = panel === "side",
     width = side ? d : w;
-  const box = kind === "container",
-    vm = kind === "vm",
-    router = kind === "router";
+  if (kind === "network")
+    return (
+      <SwitchPanel
+        id={id}
+        selected={selected}
+        panel={panel}
+        compact={compact}
+      />
+    );
+  const vm = kind === "vm";
   const high = selected ? "#c2e3ff" : "#f5faff",
     edge = selected ? "#0b3970" : "#527394";
   const material = top
     ? selected
       ? "blue"
-      : router
-        ? "deck"
-        : box
-          ? "aluminum"
-          : vm
-            ? "ice"
-            : "teal"
-    : box
-      ? selected
-        ? side
-          ? "lapis"
-          : "enamel"
-        : side
-          ? "steel"
-          : "ice"
-      : selected && side
-        ? "lapis"
-        : side
-          ? "carbon"
-          : "face";
+      : vm
+        ? "ice"
+        : "teal"
+    : selected && side
+      ? "lapis"
+      : side
+        ? "carbon"
+        : "face";
   if (compact) {
     // Keep silhouettes and the major manufacturing cues at small projected
     // sizes. The incident links and keyboard hit area belong to SpatialView.
@@ -221,19 +201,9 @@ const OverviewPanel = memo(function OverviewPanel({
               d="M17 21a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M37 21a8 8 0 1 0 16 0a8 8 0 1 0 -16 0"
               fill="#20394f"
             />
-          ) : router ? (
-            <path
-              d="M22 9L48 34M22 34L48 9"
-              stroke="#e7f1ff"
-              strokeWidth="4.2"
-            />
           ) : (
             <path
-              d={
-                box
-                  ? "M12 5V31M27 5V31M42 5V31M57 5V31"
-                  : "M11 30L37 10M24 10H37V22"
-              }
+              d="M11 30L37 10M24 10H37V22"
               stroke={high}
               strokeWidth="2.7"
             />
@@ -243,16 +213,6 @@ const OverviewPanel = memo(function OverviewPanel({
             d={"M0 12.25H" + width + "M0 25H" + width}
             stroke={high}
             strokeWidth="1.75"
-          />
-        ) : box ? (
-          <path
-            d={
-              side
-                ? "M11 4V36M25 4V36"
-                : "M8 5V34M21 5V34M34 5V34M47 5V34M60 5V34"
-            }
-            stroke={side ? high : edge}
-            strokeWidth="2.8"
           />
         ) : (
           <path
@@ -282,20 +242,7 @@ const OverviewPanel = memo(function OverviewPanel({
             stroke={high}
             strokeWidth=".67"
           />
-          {box ? (
-            <g>
-              <path
-                d={bands(9, (i) => "M" + (6.2 + i * 7.2) + " 4.5v26.8")}
-                stroke={selected ? "#235dad" : "#96b0d1"}
-                strokeWidth="2.35"
-              />
-              <path
-                d={bands(9, (i) => "M" + (5.4 + i * 7.2) + " 4.5V31")}
-                stroke={high}
-                strokeWidth="1.14"
-              />
-            </g>
-          ) : vm ? (
+          {vm ? (
             <g>
               <rect
                 x="4.6"
@@ -334,14 +281,6 @@ const OverviewPanel = memo(function OverviewPanel({
                 </g>
               ))}
             </g>
-          ) : router ? (
-            <g transform="translate(35 21.5)">
-              <path
-                d="M-4 -2L-15 -13H-7L-12 -18H-24V-6L-19 -1V-9L-8 2ZM4 2L15 13H7L12 18H24V6L19 1V9L8 -2ZM4 -2L15 -13H7L12 -18H24V-6L19 -1V-9L8 2ZM-4 2L-15 13H-7L-12 18H-24V6L-19 1V9L-8 -2Z"
-                transform="scale(.86 .78)"
-                fill="#e8f4ff"
-              />
-            </g>
           ) : (
             <>
               <path
@@ -366,82 +305,7 @@ const OverviewPanel = memo(function OverviewPanel({
             stroke={high}
             strokeWidth=".86"
           />
-          {box ? (
-            <g>
-              <path
-                d={"M.48 37.3H" + (width - 0.48)}
-                stroke="#162d49"
-                strokeWidth="3.1"
-              />
-              {side && !reverse ? (
-                <g>
-                  <rect
-                    x="2.9"
-                    y="2.36"
-                    width="30.2"
-                    height="32.83"
-                    fill={finish(id, selected ? "lapis" : "steel")}
-                    stroke={edge}
-                    strokeWidth="1.12"
-                  />
-                  <path d="M18 3V35" stroke={edge} strokeWidth="1.78" />
-                  <path
-                    d={"M6 5V33M14 5V33M22 5V33M30 5V33"}
-                    stroke={high}
-                    strokeWidth="1.35"
-                  />
-                  <path
-                    d="M5 20H15M21 20H31M5 9H15M21 9H31"
-                    stroke="#92adce"
-                    strokeWidth="1.62"
-                  />
-                </g>
-              ) : (
-                <>
-                  <path
-                    d={bands(
-                      side ? 4 : 9,
-                      (i) =>
-                        "M" + (side ? 6 + i * 8 : 5.5 + i * 7.3) + " 3.8v29",
-                    )}
-                    stroke={selected ? "#16498b" : "#829ebd"}
-                    strokeWidth="2.91"
-                  />
-                  <path
-                    d={bands(
-                      side ? 4 : 9,
-                      (i) =>
-                        "M" + (side ? 7.5 + i * 8 : 7 + i * 7.3) + " 3.8v29",
-                    )}
-                    stroke={high}
-                    strokeWidth="1.19"
-                  />
-                  {!side && (
-                    <>
-                      <rect
-                        x="6"
-                        y="5"
-                        width="13.8"
-                        height="6.4"
-                        rx=".66"
-                        fill={edge}
-                      />
-                      <path
-                        d="M8 6.6V10M11 6.6V10M14 6.6V9"
-                        stroke={high}
-                        strokeWidth="1.16"
-                      />
-                      <path
-                        d="M52 6.4H63M52 9.4H63"
-                        stroke={edge}
-                        strokeWidth="1.61"
-                      />
-                    </>
-                  )}
-                </>
-              )}
-            </g>
-          ) : vm ? (
+          {vm ? (
             <g>
               <path
                 d={"M0 12.55H" + width + "M0 25.15H" + width + "M0 38H" + width}
@@ -513,7 +377,7 @@ const OverviewPanel = memo(function OverviewPanel({
             <>
               <path
                 d={bands(
-                  router ? 8 : 4,
+                  4,
                   (i) => "M" + (4 + i * 6.35) + " " + (h / 2 + 0.36) + "h4.94",
                 )}
                 stroke="#060f1b"
@@ -521,7 +385,7 @@ const OverviewPanel = memo(function OverviewPanel({
               />
               <path
                 d={bands(
-                  router ? 8 : 4,
+                  4,
                   (i) => "M" + (4 + i * 6.35) + " " + (h / 2 - 4) + "h4.94",
                 )}
                 stroke="#a6bdd4"
@@ -533,9 +397,7 @@ const OverviewPanel = memo(function OverviewPanel({
                 strokeWidth="2.5"
                 strokeLinecap="round"
               />
-              {!router && (
-                <path d="M6 24H48M6 27H48" stroke="#508694" strokeWidth=".91" />
-              )}
+              <path d="M6 24H48M6 27H48" stroke="#508694" strokeWidth=".91" />
             </>
           )}
         </>
@@ -543,3 +405,190 @@ const OverviewPanel = memo(function OverviewPanel({
     </>
   );
 });
+
+type Finish = { id: string; selected: boolean; compact: boolean };
+
+function RouterModel({
+  id,
+  camera,
+  selected,
+  compact,
+}: Finish & { camera: Camera }) {
+  const project = projection(camera);
+  const { w, h } = housingSize.router;
+  const r = w / 2,
+    ry = r * Math.sin((camera.pitch * Math.PI) / 180);
+  const height = -project([0, 0, h]).y;
+  const lid = panelMatrix(project, [0, 0, h], [1, 0, 0], [0, 1, 0]);
+  const arc = (y: number) => `M${-r} ${y}a${r} ${ry} 0 0 0 ${w} 0`;
+  const band = (top: number, bottom: number) =>
+    arc(-height * top) +
+    `v${height * (top - bottom)}a${r} ${ry} 0 0 1 ${-w} 0Z`;
+  return (
+    <>
+      <ellipse cy="2" rx="42" ry={ry + 5} fill={"url(#" + id + "-contact)"} />
+      <path
+        d={band(1, 0)}
+        fill={"url(#" + id + "-barrel)"}
+        stroke="#1a3159"
+        strokeWidth=".5"
+      />
+      <path d={band(0.18, 0.07)} fill="#0b204a" />
+      <path
+        d={band(0.87, compact ? 0.74 : 0.8)}
+        fill={selected ? "#fff" : "#72dffc"}
+      />
+      {!compact &&
+        Array.from({ length: 24 }, (_, i) => {
+          const theta = (i * Math.PI) / 12,
+            x = Math.sin(theta),
+            y = Math.cos(theta);
+          const face = panelMatrix(
+            project,
+            [r * x, r * y, 18],
+            [y, -x, 0],
+            [0, 0, -1],
+          );
+          if (!face) return null;
+          return (
+            <g key={i} transform={face}>
+              {i % 6 < 4 ? (
+                <>
+                  <rect
+                    x="-3.5"
+                    y="1"
+                    width="7"
+                    height="9"
+                    rx=".62"
+                    fill="#081835"
+                    stroke="#8ca8d4"
+                    strokeWidth=".55"
+                  />
+                  <path
+                    d="M-2 3h4M-2 8h4"
+                    stroke="#6489bd"
+                    strokeWidth="1.25"
+                  />
+                  <path d="M-2 11.8h1.9" stroke="#7ae6ff" strokeWidth="1.2" />
+                </>
+              ) : (
+                <path
+                  d="M-2 2v7M.5 2v7M3 2v7"
+                  stroke="#0d2246"
+                  strokeWidth="1.3"
+                />
+              )}
+            </g>
+          );
+        })}
+      <g transform={lid}>
+        <circle
+          r={r}
+          fill={finish(id, selected ? "blue" : "route")}
+          stroke="#b0cafc"
+          strokeWidth="1.2"
+        />
+        {!compact && (
+          <>
+            <circle
+              r={r - 2.1}
+              stroke="#173268"
+              strokeWidth=".88"
+              fill="none"
+            />
+            <circle r={r - 3} stroke="#7da4de" strokeWidth=".65" fill="none" />
+          </>
+        )}
+        {[0, 90, 180, 270].map((turn) => (
+          <path
+            key={turn}
+            transform={"rotate(" + turn + ")"}
+            fill="white"
+            d="M-3.2 -5V-17H-10L0 -28 10 -17H3.2V-5Z"
+          />
+        ))}
+      </g>
+    </>
+  );
+}
+
+function SwitchPanel({
+  id,
+  panel,
+  selected,
+  compact,
+}: Finish & { panel: "front" | "side" | "top" }) {
+  const { w, d, h } = housingSize.network;
+  if (panel === "top")
+    return (
+      <>
+        <rect
+          width={w}
+          height={d}
+          fill={finish(id, selected ? "blue" : "switch")}
+          stroke="#165471"
+          strokeWidth=".8"
+        />
+        {!compact && (
+          <path
+            d="M1.5 1.5H82.5V36.5H1.5ZM7 3V35M77 3V35"
+            fill="none"
+            stroke="#92e9f7"
+            strokeWidth=".82"
+          />
+        )}
+        <path
+          d="M17 9h35V4l15 8-15 8v-5H17ZM67 23H32v-5l-15 8 15 8v-5h35Z"
+          fill="white"
+        />
+      </>
+    );
+  const width = panel === "side" ? d : w;
+  const ports = (detail: string) =>
+    bands(8, (i) => "M" + (4.8 + 7.3 * i + (i > 3 ? 2.8 : 0)) + " " + detail);
+  return (
+    <>
+      <rect
+        width={width}
+        height={h}
+        fill={finish(id, panel === "side" ? "carbon" : "face")}
+        stroke="#132d48"
+        strokeWidth=".6"
+      />
+      <path
+        d={"M0 1H" + width}
+        stroke={selected ? "#b0deff" : "#70dde1"}
+        strokeWidth="1.7"
+      />
+      <path d={"M0 17H" + width} stroke="#081925" strokeWidth="1.6" />
+      {panel === "side" ? (
+        <path
+          d={bands(10, (i) => "M" + (5 + i * 3) + " 5v8")}
+          stroke="#436578"
+          strokeWidth="1.38"
+        />
+      ) : (
+        <>
+          <path d="M4 9h30M36 9h30M70 9h10" stroke="#9bb7c6" strokeWidth="10" />
+          <path
+            d={ports("5h6.4v6.3h-1.5V13h-3.4v-1.7h-1.5Z") + " M71 5h8v8h-8Z"}
+            fill="#061427"
+          />
+          {!compact && (
+            <>
+              <path
+                d={ports(
+                  "5.3m1 0v1.9m1.1-1.9v1.9m1.1-1.9v1.9m1.1-1.9v1.9m1.1-1.9v1.9",
+                )}
+                stroke="#ddb576"
+                strokeWidth=".53"
+              />
+              <path d="M72 8h6M72 10.5h6" stroke="#4f6e90" strokeWidth="1.25" />
+            </>
+          )}
+          <path d={ports("15m1.2 0h3.1")} stroke="#66e7ed" strokeWidth="1.35" />
+        </>
+      )}
+    </>
+  );
+}

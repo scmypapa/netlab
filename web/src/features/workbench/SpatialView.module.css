@@ -28,6 +28,7 @@
 }
 .scene [role="button"],
 .caption,
+.dock,
 .name {
   cursor: pointer;
   outline: none;
@@ -108,14 +109,10 @@
   stroke-width: 5px;
   text-anchor: middle;
 }
-.name > path {
+.leaders {
   fill: none;
   stroke: var(--route-line);
   stroke-width: 1.1;
-  pointer-events: none;
-}
-.name > circle {
-  fill: var(--route-line);
   pointer-events: none;
 }
 .name rect {

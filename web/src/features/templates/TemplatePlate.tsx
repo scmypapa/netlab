@@ -30,11 +30,6 @@ export function TemplatePlate({ kind }: { kind: Template["kind"] }) {
           <stop stopColor="#6e8db1" />
           <stop offset="1" stopColor="#1f395b" />
         </linearGradient>
-        <linearGradient id={id + "enamel"} x2=".58" y2=".96">
-          <stop stopColor="#badfff" />
-          <stop offset=".47" stopColor="#5996e9" />
-          <stop offset="1" stopColor="#1c5bb4" />
-        </linearGradient>
         <pattern
           id={id + "air"}
           width="3.3"
@@ -154,57 +149,7 @@ export function TemplatePlate({ kind }: { kind: Template["kind"] }) {
           ))}
         </g>
       ) : (
-        <g strokeLinejoin="round">
-          <path
-            d="M14 54 147 22 209 51 77 85Z"
-            fill={ref("metal")}
-            stroke="#81a5c8"
-          />
-          <g transform="matrix(1 .46 0 1 14 54)">
-            <path d="M0 0H63V67H0Z" fill={ref("front")} stroke="#19375c" />
-            <path
-              d="M3 3H60V64H3ZM31.5 3V64"
-              stroke="#aac8e8"
-              strokeWidth="1.6"
-              fill="none"
-            />
-            {[11, 24, 39, 52].map((x) => (
-              <g key={x}>
-                <path d={"M" + x + " 5V62"} stroke="#97b6d6" strokeWidth="2" />
-                {[12, 42, 55].map((y) => (
-                  <rect
-                    key={y}
-                    x={x - 1.8}
-                    y={y}
-                    width="3.6"
-                    height="4"
-                    rx=".6"
-                    fill="#daebfc"
-                  />
-                ))}
-              </g>
-            ))}
-            <path d="M19 40H28M34 40H43" stroke="#dceafa" strokeWidth="2" />
-          </g>
-          <g transform="matrix(1 -.253 0 1 77 83)">
-            <path
-              d="M0 0H132V67H0Z"
-              fill={ref("enamel")}
-              stroke="#265d9c"
-              strokeWidth="1.5"
-            />
-            {Array.from({ length: 13 }, (_, i) => (
-              <g transform={"translate(" + (6 + i * 9.5) + " 0)"} key={i}>
-                <path d="M0 5 2 3H6L7 6V60L5 63H1L0 60Z" fill="#306ebc" />
-                <path d="M2 5H5V61H2Z" fill={ref("enamel")} />
-                <path d="M5 5V60" stroke="#a4cffb" strokeWidth="1.25" />
-                <path d="M3 -4 -45 -26" stroke="#7198cb" strokeWidth="2.4" />
-              </g>
-            ))}
-            <path d="M1 2H131M1 65H131" stroke="#acd4ff" strokeWidth="1.5" />
-            <path d="M0 4V62M132 4V62" stroke="#204a84" strokeWidth="3" />
-          </g>
-        </g>
+        <use href="#nl-container" x="25" y="2" width="174" height="174" />
       )}
     </svg>
   );

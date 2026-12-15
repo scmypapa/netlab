@@ -33,7 +33,6 @@ import {
   Box,
   Maximize,
   Minimize,
-  Network,
   Minus,
   Plus,
   Scan,
@@ -790,7 +789,7 @@ function AssetNode({
   isConnectable,
 }: NodeProps<TopologyNode>) {
   const { models, onPort, focus, colors, locked } = useContext(Links)!;
-  const kind = data.kind === "network" ? "external" : data.kind;
+  const kind = data.kind;
   const affected = !!focus?.dependents.includes(id);
   const bridge = data.bridge;
   const linked = focus?.assetId === id ? focus : undefined;
@@ -868,6 +867,7 @@ function NetworkNode({
   selected,
   isConnectable,
 }: NodeProps<TopologyNode>) {
+  const { models } = useContext(Links)!;
   return (
     <div
       className={styles.network}
@@ -876,9 +876,13 @@ function NetworkNode({
     >
       <Ports connectable={isConnectable} />
       <div className={styles.networkHeading}>
-        <span className={styles.networkGlyph}>
-          <Network size={18} />
-        </span>
+        <svg
+          className={styles.networkGlyph}
+          viewBox="-46 -42 92 68"
+          aria-hidden="true"
+        >
+          <use href={modelRef(models, "network", selected)} />
+        </svg>
         <div>
           <strong>{data.label}</strong>
           <span className={styles.cidr}>{data.secondary}</span>

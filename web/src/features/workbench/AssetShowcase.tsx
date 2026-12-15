@@ -19,7 +19,8 @@ import {
   useState,
   type PointerEvent,
 } from "react";
-import { modelRef, projection, type Camera } from "./AssetModels";
+import { modelRef } from "./AssetModels";
+import { projection, type Camera } from "../../foundation/DeviceHousing";
 import { StudioModel } from "./StudioModel";
 import type { TopologyNode } from "./topology";
 import { anchorOf, returnTime, type AssetFocus } from "./useAssetFocus";
@@ -473,7 +474,7 @@ function ground(camera: Camera) {
 }
 type Kind = "container" | "vm";
 
-// +Y is the rack front. The container doors are on +X.
+// +Y is the rack front. The container emblem faces +X.
 // Slightly off-axis rear views make both the back and the enclosure depth visible.
 const rear = (kind: Kind): Camera => ({
   yaw: kind === "vm" ? 165 : 255,

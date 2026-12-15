@@ -3,7 +3,7 @@ import ELK from "elkjs";
 import type { EnvironmentSpec } from "../src/api/client";
 import { topology } from "../src/features/workbench/topology";
 import { spatialScene } from "../src/features/workbench/spatialScene";
-import { defaultCamera } from "../src/features/workbench/AssetModels";
+import { defaultCamera } from "../src/foundation/DeviceHousing";
 import { lab, orderSpec } from "./workbenchLab";
 
 function campus(count: number): EnvironmentSpec {
@@ -156,6 +156,9 @@ for (const [name, size] of [
     await expect(view).toHaveAttribute(
       "data-detail",
       size === 9 ? "full" : "compact",
+    );
+    await expect(view.locator("[data-switch-id]")).toHaveCount(
+      spec.networks.length,
     );
     await inspect(page, size);
     if (size === 66) {

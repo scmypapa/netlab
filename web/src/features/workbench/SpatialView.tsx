@@ -10,11 +10,13 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type SVGProps,
 } from "react";
 import { stateLabel } from "../../foundation/format";
 import { workspaceMotionDuration } from "../../foundation/AnimatedPanel";
-import { AssetModels, defaultCamera, modelRef } from "./AssetModels";
+import { defaultCamera } from "../../foundation/DeviceHousing";
+import { AssetModels, modelRef } from "./AssetModels";
 import type { TopologyNode } from "./topology";
 import type { DiagramLinks } from "./TopologyCanvas";
 import { spatialScene } from "./spatialScene";
@@ -154,9 +156,7 @@ export default function SpatialView({
     });
   }
   function locate(id: string) {
-    const item =
-      scene.devices.find((n) => n.node.id === id)?.point ??
-      scene.tiles.find((n) => n.node.id === id)?.center;
+    const item = scene.devices.find((n) => n.node.id === id)?.point;
     if (!item) return;
     const initial = (previous.current ??= { offset, zoom, camera });
     moveTo(
@@ -231,6 +231,15 @@ export default function SpatialView({
       onBlur: () => setPointed(undefined),
     };
   }
+  // Secondary hit areas reuse the primary object's selection and focus target.
+  const surface = (id: string) => ({
+    onClick(e: MouseEvent) {
+      e.stopPropagation();
+      pick(id);
+    },
+    onMouseEnter: () => setPointed(id),
+    onMouseLeave: () => setPointed(undefined),
+  });
   const deviceControl = (n: TopologyNode) =>
     control(
       n.id,
@@ -444,9 +453,32 @@ export default function SpatialView({
               </g>
             );
           })}
+          <g className={styles.leaders}>
+            {scene.labels.map(({ node, anchor, box }) => (
+              <line
+                key={node.id}
+                x1={anchor.x}
+                y1={anchor.y}
+                x2={clamp(anchor.x, box.x + 10, box.x + box.width - 10)}
+                y2={clamp(anchor.y, box.y, box.y + box.height)}
+              />
+            ))}
+          </g>
           {scene.devices.map(({ node, point, scale }) => {
             const selected = selection === node.id || pointed === node.id,
               related = focus?.related === node.id;
+            const transform = `translate(${point.x},${point.y}) scale(${scale})`;
+            if (node.type === "network")
+              return (
+                <use
+                  key={node.id}
+                  data-switch-id={node.id}
+                  transform={transform}
+                  href={modelRef(id, "network", selected)}
+                  className={styles.dock}
+                  {...surface(node.id)}
+                />
+              );
             return (
               <g
                 key={node.id}
@@ -456,10 +488,7 @@ export default function SpatialView({
                 className={styles.object}
               >
                 <title>{node.data.label + " " + node.data.secondary}</title>
-                <g
-                  data-housing=""
-                  transform={`translate(${point.x},${point.y}) scale(${scale})`}
-                >
+                <g data-housing="" transform={transform}>
                   {(pointed === node.id || related) && (
                     <ellipse
                       rx={47}
@@ -469,15 +498,7 @@ export default function SpatialView({
                       strokeWidth={2}
                     />
                   )}
-                  <use
-                    href={modelRef(
-                      id,
-                      node.data.kind === "network"
-                        ? "external"
-                        : node.data.kind,
-                      selected,
-                    )}
-                  />
+                  <use href={modelRef(id, node.data.kind, selected)} />
                   {/* Keep a stable hit surface while the selected model changes materials. */}
                   <rect
                     x={-36}
@@ -490,13 +511,11 @@ export default function SpatialView({
               </g>
             );
           })}
-          {scene.labels.map(({ node, anchor, box }) => {
+          {scene.labels.map(({ node, box }) => {
             const active = selection === node.id || pointed === node.id,
               related = focus?.dependents.includes(node.id);
             const { x, y, width, height } = box,
               tag = related ? "DNS" : "";
-            const x1 = clamp(anchor.x, x + 10, x + width - 10),
-              y1 = clamp(anchor.y, y, y + height);
             const status =
               node.type !== "router" && node.data.kind !== "external"
                 ? node.data.state
@@ -508,15 +527,8 @@ export default function SpatialView({
                 className={styles.name}
                 data-active={active}
                 data-related={related}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  pick(node.id);
-                }}
-                onMouseEnter={() => setPointed(node.id)}
-                onMouseLeave={() => setPointed(undefined)}
+                {...surface(node.id)}
               >
-                <path d={`M${anchor.x} ${anchor.y} L${x1} ${y1}`} />
-                <circle cx={anchor.x} cy={anchor.y} r={2} />
                 <rect x={x} y={y} width={width} height={height} rx="7" />
                 {status && (
                   <g
@@ -558,10 +570,7 @@ export default function SpatialView({
               key={node.id}
               className={styles.caption}
               style={paint(colors.get(node.id))}
-              onClick={(e) => {
-                e.stopPropagation();
-                pick(node.id);
-              }}
+              {...surface(node.id)}
             >
               <text
                 x={x}

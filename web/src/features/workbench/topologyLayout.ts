@@ -34,7 +34,7 @@ export async function layoutTopology(
       );
       const address = canvasLabelWidth(node.data.secondary, addressFont);
       // Reserve the glyph, gaps and status icon before laying out the LAN.
-      const inset = network ? 76 : router ? 142 : 124;
+      const inset = network ? 112 : router ? 142 : 124;
       return [
         node.id,
         {
@@ -42,7 +42,7 @@ export async function layoutTopology(
           width: Math.max(
             base.width,
             label + inset,
-            address + (network ? 40 : 144),
+            address + (network ? inset : 144),
           ),
           height: base.height,
         },
