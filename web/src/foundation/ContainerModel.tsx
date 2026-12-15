@@ -7,6 +7,8 @@ import {
 } from "./DeviceHousing";
 
 export const containerSize = { w: 50, d: 50, h: 46 };
+export const whale =
+  "M2 13h3.8v3.7H2zm4.9 0h3.8v3.7H6.9zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zM6.9 8.2h3.8v3.7H6.9zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zm0-4.8h3.8v3.7h-3.8zM.4 18h23c2.6 0 4.2-.6 5.6-1.5-1.5-1.7-1.8-4.6-.4-7.5 2.4 1.2 3.7 3.3 3.8 5.4 1.7-.5 3.3-.3 5 .6-1.2 2.4-3.3 3.7-6.7 3.5-3.2 7.1-8.8 10-17.3 10C5.6 28.5 1 25.1.4 18Z";
 const shell: Housing = {
   ...containerSize,
   h: containerSize.h - 6,
@@ -82,10 +84,7 @@ export function ContainerModel({
         </g>
         <g id={id + "-whale"}>
           <use href={"#" + id + "-shell"} />
-          <g fill="#fff" transform="translate(6.5 6.5)">
-            <path d="M2 13h3.8v3.7H2zm4.9 0h3.8v3.7H6.9zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zM6.9 8.2h3.8v3.7H6.9zm4.9 0h3.8v3.7h-3.8zm4.9 0h3.8v3.7h-3.8zm0-4.8h3.8v3.7h-3.8z" />
-            <path d="M.4 18h23c2.6 0 4.2-.6 5.6-1.5-1.5-1.7-1.8-4.6-.4-7.5 2.4 1.2 3.7 3.3 3.8 5.4 1.7-.5 3.3-.3 5 .6-1.2 2.4-3.3 3.7-6.7 3.5-3.2 7.1-8.8 10-17.3 10C5.6 28.5 1 25.1.4 18Z" />
-          </g>
+          <path fill="#fff" transform="translate(6.5 6.5)" d={whale} />
         </g>
         <g id={id + "-inset"}>
           <use href={"#" + id + "-shell"} />

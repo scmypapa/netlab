@@ -61,13 +61,8 @@ const offset = ([x, y, z]: Vec, a: number, b: number, h = 0): Vec => [
   z + h,
 ];
 
-export function spatialScene(
-  nodes: TopologyNode[],
-  edges: Edge[],
-  camera: Camera,
-) {
-  const project = projection(camera),
-    positions = absolutePositions(nodes);
+export function spatialLayout(nodes: TopologyNode[]) {
+  const positions = absolutePositions(nodes);
   const roots = nodes.filter((n) => !n.parentId);
   const hub = roots.find((n) => n.data.bridge);
   const children = new Map<string, TopologyNode[]>();
@@ -132,6 +127,11 @@ export function spatialScene(
       else objects.push({ node: item, at: position, side: 0 });
     });
   }
+  return objects;
+}
+
+export function spatialScene(objects: Body[], edges: Edge[], camera: Camera) {
+  const project = projection(camera);
   const tiles = objects
     .filter((b) => b.side)
     .map((b) => {

@@ -1,3 +1,4 @@
+import { useSpatialFrame } from "./useSpatialViewport";
 import { useReducedMotion } from "@mantine/hooks";
 import {
   ArrowLeft,
@@ -72,6 +73,7 @@ export function AssetShowcase({
   const currentChoice = useRef<HTMLButtonElement>(null),
     expand = useRef<HTMLButtonElement>(null);
   const reduced = useReducedMotion(false, { getInitialValueInEffect: false });
+  const { port } = useSpatialFrame(reduced, { folded: session.folded });
   const drag = useRef<{
     pointer: number;
     x: number;
@@ -106,9 +108,10 @@ export function AssetShowcase({
     cancelAnimationFrame(frame.current);
     if (reduced) return setLens(to);
     const delta = ((to.yaw - lens.yaw + 900) % 360) - 180;
+    const duration = 320 + Math.abs(delta) * 1.8;
     const start = performance.now();
     const tick = (now: number) => {
-      const t = limit((now - start) / 295, 0, 1);
+      const t = limit((now - start) / duration, 0, 1);
       if (t === 1) return setLens(to);
       const weight = t * t * (3 - 2 * t);
       setLens(pose(lens, delta * weight, (to.pitch - lens.pitch) * weight));
@@ -213,7 +216,7 @@ export function AssetShowcase({
             { transform: rest, opacity: 1 },
           ];
     const animation = el.animate(frames, {
-      duration: closing ? returnTime : switched ? 200 : 460,
+      duration: closing ? returnTime : switched ? 300 : 620,
       easing: closing
         ? "cubic-bezier(.38,0,.26,1)"
         : "cubic-bezier(.22,.78,.24,1)",
@@ -347,7 +350,7 @@ export function AssetShowcase({
           if (drag.current?.pointer === e.pointerId) endDrag();
         }}
       >
-        <div className={styles.exhibit}>
+        <div ref={port} className={styles.exhibit}>
           <div
             className={styles.modelPosition}
             data-focus-model=""

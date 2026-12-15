@@ -82,9 +82,22 @@ test("长名称和状态图标分开，空间视图平移、旋转、聚焦后�
   const width = async () =>
     Number((await space.getAttribute("viewBox"))!.split(" ")[2]);
   const before = await width();
+  const anchor = () =>
+    space.evaluate((el) => {
+      const svg = el as SVGSVGElement;
+      const rect = svg.getBoundingClientRect();
+      const point = new DOMPoint(rect.x + 18, rect.y + 18).matrixTransform(
+        svg.getScreenCTM()!.inverse(),
+      );
+      return { x: point.x, y: point.y };
+    });
+  const underCursor = await anchor();
   await space.hover({ position: { x: 18, y: 18 } });
   await page.mouse.wheel(0, -60);
   await expect.poll(width).toBeLessThan(before);
+  const after = await anchor();
+  expect(after.x).toBeCloseTo(underCursor.x, 1);
+  expect(after.y).toBeCloseTo(underCursor.y, 1);
   const enlarged = await camera(space);
   const box = (await space.boundingBox())!;
   for (const button of ["left", "middle"] as const) {

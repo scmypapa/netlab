@@ -40,6 +40,7 @@ import type { AddressEditor } from "./useAddressEdit";
 
 type Props = {
   featured?: boolean;
+  docked: boolean;
   address: AddressEditor;
   asset?: Asset;
   network?: NetworkModel;
@@ -76,6 +77,7 @@ type Props = {
 };
 
 export function ObjectInspector({
+  docked,
   featured,
   address,
   asset,
@@ -117,7 +119,11 @@ export function ObjectInspector({
   const stopped = assetState?.state === "stopped";
   const assetServices = services.filter((item) => item.assetId === asset?.id);
   return (
-    <AnimatedPanel className={styles.inspector} label="对象详情">
+    <AnimatedPanel
+      docked={docked}
+      className={styles.inspector}
+      label="对象详情"
+    >
       <div
         data-featured={featured}
         data-network={Boolean(showNetwork)}

@@ -2,7 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import ELK from "elkjs";
 import type { EnvironmentSpec } from "../src/api/client";
 import { topology } from "../src/features/workbench/topology";
-import { spatialScene } from "../src/features/workbench/spatialScene";
+import {
+  spatialScene,
+  spatialLayout,
+} from "../src/features/workbench/spatialScene";
 import { defaultCamera } from "../src/foundation/DeviceHousing";
 import { lab, orderSpec } from "./workbenchLab";
 
@@ -53,10 +56,11 @@ test("纯几何：双网、环网和 384 个对象，镜头旋转不丢节点、
     const names = [...spec.assets, ...(spec.routers ?? [])]
       .map((n) => n.id)
       .sort();
+    const layout = spatialLayout(graph.nodes);
     const samples = [];
     for (const yaw of [45, 60, 90, 135, 170, 210, 270, 315, 360]) {
       const start = performance.now();
-      const scene = spatialScene(graph.nodes, graph.edges, {
+      const scene = spatialScene(layout, graph.edges, {
         ...defaultCamera,
         yaw,
       });

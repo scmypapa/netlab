@@ -409,17 +409,17 @@
     animation: light 0.34s ease-out both;
   }
   .orbit {
-    animation: place 0.38s 0.08s ease-out both;
+    animation: place 0.48s 0.1s ease-out both;
   }
   .head {
     animation: light 0.2s 0.06s ease-out both;
   }
   .deck {
-    animation: rail 0.32s 0.06s cubic-bezier(0.2, 0.78, 0.3, 1) both;
+    animation: rail 0.42s 0.09s cubic-bezier(0.2, 0.78, 0.3, 1) both;
   }
   .stage[data-exit="true"]::before,
   .stage[data-exit="true"] :is(.head, .deck, .single, .orbit) {
-    animation: light 0.18s reverse ease-in both;
+    animation: light 0.32s reverse ease-in both;
   }
 }
 @keyframes light {

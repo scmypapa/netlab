@@ -12,7 +12,7 @@ type Session = {
   folded: boolean;
   closing: boolean;
 };
-export const returnTime = 240;
+export const returnTime = 420;
 export function anchorOf(group: SVGGraphicsElement): Anchor | undefined {
   const m = group.querySelector<SVGGElement>("[data-housing]")?.getScreenCTM();
   if (!m || !m.a) return;

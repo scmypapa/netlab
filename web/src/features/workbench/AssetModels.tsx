@@ -1,6 +1,10 @@
 import { memo } from "react";
 import type { TopologyData } from "./topology";
-import { ContainerModel, containerSize } from "../../foundation/ContainerModel";
+import {
+  ContainerModel,
+  containerSize,
+  whale,
+} from "../../foundation/ContainerModel";
 import {
   defaultCamera,
   panelMatrix,
@@ -19,7 +23,7 @@ export const housingSize = {
 export function modelRef(id: string, kind: DeviceKind, selected: boolean) {
   return "#" + id + "-" + kind + (selected ? "-active" : "");
 }
-const chassis = ["vm", "network", "external"] as const;
+const chassis = ["vm", "network", "external", "container"] as const;
 const metal = {
   switch: ["#46baca", "#08778d"],
   route: ["#5872c2", "#293b79"],
@@ -70,13 +74,11 @@ export const AssetModels = memo(function AssetModels({
       </linearGradient>
       {[false, true].map((selected) => (
         <g key={String(selected)}>
-          <g id={modelRef(id, "container", selected).slice(1)}>
-            <ContainerModel
-              camera={camera}
-              selected={selected}
-              compact={compact}
-            />
-          </g>
+          {!compact && (
+            <g id={modelRef(id, "container", selected).slice(1)}>
+              <ContainerModel camera={camera} selected={selected} />
+            </g>
+          )}
           <g id={modelRef(id, "router", selected).slice(1)}>
             <RouterModel
               id={id}
@@ -88,6 +90,7 @@ export const AssetModels = memo(function AssetModels({
         </g>
       ))}
       {chassis.flatMap((kind) => {
+        if (!compact && kind === "container") return [];
         const { w, d, h } = housingSize[kind];
         const face = panelMatrix(
           project,
@@ -160,6 +163,41 @@ const OverviewPanel = memo(function OverviewPanel({
   const top = panel === "top",
     side = panel === "side",
     width = side ? d : w;
+  if (kind === "container")
+    return (
+      <>
+        <rect
+          width={width}
+          height={top ? d : h}
+          fill={
+            top
+              ? "#79ceff"
+              : side
+                ? "#1574df"
+                : selected
+                  ? "#114ead"
+                  : "#0951aa"
+          }
+          stroke="#1354a1"
+          strokeWidth=".65"
+        />
+        {top ? (
+          <path
+            d="M10 20l15-8 15 8-15 8ZM10 26l15 8 15-8v4l-15 8-15-8Z"
+            fill="#f6fcff"
+          />
+        ) : side ? (
+          <path transform="translate(6.5 8)" d={whale} fill="white" />
+        ) : (
+          <path
+            d="M12 14l10 9-10 9M25 32h12"
+            fill="none"
+            stroke="#dcfaff"
+            strokeWidth="4"
+          />
+        )}
+      </>
+    );
   if (kind === "network")
     return (
       <SwitchPanel

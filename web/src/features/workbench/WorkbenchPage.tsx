@@ -1465,6 +1465,7 @@ function Workbench({ id }: { id: string }) {
             !traffic &&
             !performance && (
               <ObjectInspector
+                docked={view === "topology"}
                 featured={!!featured}
                 address={address}
                 asset={asset}

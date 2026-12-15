@@ -51,6 +51,7 @@ import {
 } from "react";
 import { AssetModels, modelRef } from "./AssetModels";
 import type { AddressFocus } from "./useAddressEdit";
+import type { SpatialControls } from "./SpatialView";
 import type { AssetFocus } from "./useAssetFocus";
 import { workspaceMotionDuration } from "../../foundation/AnimatedPanel";
 import { stateLabel } from "../../foundation/format";
@@ -141,8 +142,7 @@ function Canvas({
   const [pulse, setPulse] = useState(0);
   const [spatial, setSpatial] = useState(false);
   const [overview, setOverview] = useState(false);
-  const [orbitZoom, setOrbitZoom] = useState(1);
-  const [home, setHome] = useState(0);
+  const orbitControls = useRef<SpatialControls>(null);
   const [viewer, setViewer] = useState<OrbitModule>();
   const SpatialView = viewer?.default;
   const pending = spatial && !editing && !SpatialView;
@@ -467,9 +467,7 @@ function Canvas({
             onContext={onContext}
             selection={selection}
             focusRequest={focusRequest}
-            zoom={orbitZoom}
-            onZoom={setOrbitZoom}
-            home={home}
+            ref={orbitControls}
           />
         )}
         <div
@@ -516,7 +514,7 @@ function Canvas({
             title="缩小画布"
             aria-label="缩小画布"
             onClick={() => {
-              if (space) setOrbitZoom((v) => Math.max(0.4, v / 1.2));
+              if (space) orbitControls.current?.zoomBy(1 / 1.2);
               else {
                 autoFit.current = false;
                 void zoomOut();
@@ -530,8 +528,7 @@ function Canvas({
             aria-label="适应画布"
             onClick={() => {
               if (space) {
-                setOrbitZoom(1);
-                setHome((n) => n + 1);
+                orbitControls.current?.reset();
               } else {
                 autoFit.current = true;
                 void fitView(fitOptions);
@@ -544,7 +541,7 @@ function Canvas({
             title="放大画布"
             aria-label="放大画布"
             onClick={() => {
-              if (space) setOrbitZoom((v) => Math.min(24, v * 1.2));
+              if (space) orbitControls.current?.zoomBy(1.2);
               else {
                 autoFit.current = false;
                 void zoomIn();
