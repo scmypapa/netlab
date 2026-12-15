@@ -73,7 +73,7 @@ test.describe("投影展台", () => {
 
   test.describe("触屏", () => {
     test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-    test("容器背面对应箱门的反向；收起操作栏不会分离展台或挡住切换", async ({
+    test("容器背面对应主标识的反向；收起操作栏不会分离展台或挡住切换", async ({
       page,
     }) => {
       const { model, root, trigger, f } = await open(page, "app-01");

@@ -191,7 +191,7 @@
 }
 .networkHeading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   padding-bottom: 9px;
   border-bottom: 1px solid
@@ -201,18 +201,15 @@
   font-size: 17px;
   line-height: 23px;
 }
-.networkGlyph,
-.cidr {
-  color: var(--network-color);
-}
 .networkGlyph {
-  display: flex;
-  padding-top: 2px;
+  flex: none;
+  width: 60px;
+  height: 44px;
 }
 .cidr {
   display: block;
   margin-top: 5px;
-  margin-left: -29px;
+  color: var(--network-color);
 }
 .asset:hover,
 .network:hover {

@@ -289,13 +289,18 @@ test("只读账号在小屏与减弱动态下仍能浏览、收起、退出，�
   expect(f.writes).toEqual([]);
 });
 
-test("单设备环境仍可聚焦；路由器不冒充资产，切平面保留明确选择", async ({
+test("交换机选中网段，路由器和交换机不进入资产展台，切平面保留选择", async ({
   page,
 }) => {
   const f = await lab(page);
   f.env.spec.assets = f.env.spec.assets.filter((a) => a.id === "app-01");
   f.state.assets = f.state.assets.filter((a) => a.assetId === "app-01");
-  await openSpace(page);
+  const space = await openSpace(page);
+  await space.locator('[data-switch-id="net10"]').click();
+  await expect(
+    inspector(page).getByRole("heading", { name: "入口网", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("[data-focus-id]")).toHaveCount(0);
   await model(page, "router").click();
   await expect(inspector(page)).toContainText("rtr-01");
   await expect(page.locator("[data-focus-id]")).toHaveCount(0);

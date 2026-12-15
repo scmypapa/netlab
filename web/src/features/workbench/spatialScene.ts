@@ -1,10 +1,11 @@
 import type { Edge } from "@xyflow/react";
 import type { TopologyNode } from "./topology";
 import { absolutePositions } from "./topologyLayout";
-import { projection, housingSize, type Camera } from "./AssetModels";
+import { projection, type Camera } from "../../foundation/DeviceHousing";
+import { housingSize } from "./AssetModels";
 type Vec = [number, number, number];
 type XY = { x: number; y: number };
-type Body = { node: TopologyNode; at: Vec; side: number };
+type Body = { node: TopologyNode; at: Vec; side: number; dock?: Vec };
 type Box = XY & { width: number; height: number };
 // Sparse screen-space cells keep label placement local, even when a large
 // environment contains hundreds of ports. Index each covered cell once.
@@ -81,7 +82,7 @@ export function spatialScene(
     y: positions[n.id].y + Number(n.style?.height ?? 76) / 2,
   });
   const columns = (n: TopologyNode) =>
-    Math.max(1, Math.ceil(Math.sqrt(children.get(n.id)?.length ?? 0)));
+    Math.ceil(Math.sqrt((children.get(n.id)?.length ?? 0) + 1));
   const size = (n: TopologyNode) =>
     n.type === "network"
       ? Math.max(218, columns(n) * 136 + 30)
@@ -100,33 +101,35 @@ export function spatialScene(
         ? floor((x < center(hub).x ? -1 : 1) * lanes, 0)
         : floor(0, n.type === "router" ? -side * 0.98 - 88 : side * 0.57 + 46)
       : floor(x * 1.4, y * 2.45);
-    objects.push({ node: n, at, side: size(n) });
+    const tile: Body = { node: n, at, side: size(n) };
+    objects.push(tile);
+    if (n.type !== "network") continue;
     const members = children.get(n.id) ?? [];
     members.sort(
       (a, b) => a.position.y - b.position.y || a.position.x - b.position.x,
     );
-    members.forEach((item, i) => {
-      const count = members.length,
-        c = columns(n);
+    // The switch occupies the last slot on its LAN, without a second graph
+    // node. Cable endpoints still use the perimeter of the whole LAN.
+    const count = members.length + 1,
+      c = columns(n);
+    [...members, n].forEach((item, i) => {
+      const row = Math.floor(i / c);
+      const rowLength = Math.min(c, count - row * c);
       const local: Vec =
-        count === 1
-          ? [0, 0, 0]
-          : count === 2
-            ? i
-              ? floor(-74, 50)
-              : floor(28, -72)
-            : count === 3
-              ? [floor(0, -89), floor(-91, 24), floor(91, 24)][i]
-              : [
-                  ((i % c) - (c - 1) / 2) * 136,
-                  (Math.floor(i / c) - (Math.ceil(count / c) - 1) / 2) * 136,
-                  0,
-                ];
-      objects.push({
-        node: item,
-        at: offset(at, local[0], local[1], 3),
-        side: 0,
-      });
+        count === 2
+          ? i
+            ? floor(52, 58)
+            : floor(-52, -58)
+          : count === 3
+            ? [floor(-85, -41), floor(85, -41), floor(0, 77)][i]
+            : [
+                ((i % c) - (rowLength - 1) / 2) * 136,
+                (row - (Math.ceil(count / c) - 1) / 2) * 136,
+                0,
+              ];
+      const position = offset(at, local[0], local[1], 3);
+      if (item === n) tile.dock = position;
+      else objects.push({ node: item, at: position, side: 0 });
     });
   }
   const tiles = objects
@@ -163,10 +166,9 @@ export function spatialScene(
     .sort((a, b) => a.center.depth - b.center.depth);
   const byId = new Map(objects.map((b) => [b.node.id, b]));
   const devices = objects
-    .filter((b) => b.node.type !== "network")
     .map((b) => ({
       ...b,
-      point: project(b.at),
+      point: project(b.dock ?? b.at),
       scale: b.node.data.bridge ? 1.7 : b.node.type === "router" ? 1.55 : 1.23,
     }))
     .sort((a, b) => a.point.depth - b.point.depth);
@@ -176,12 +178,12 @@ export function spatialScene(
     occupied.push(b);
     obstacles.add(b);
   };
-  const sizeOf = (node: TopologyNode) =>
-    housingSize[node.data.kind === "network" ? "external" : node.data.kind];
+  const sizeOf = (node: TopologyNode) => housingSize[node.data.kind];
   const vertical = Math.sin((camera.pitch * Math.PI) / 180);
   for (const { point, scale, node } of devices) {
     const body = sizeOf(node);
-    const radius = Math.hypot(body.w, body.d) / 2;
+    const radius =
+      node.type === "router" ? body.w / 2 : Math.hypot(body.w, body.d) / 2;
     const up =
       (body.h * Math.cos((camera.pitch * Math.PI) / 180) +
         radius * vertical +
@@ -265,9 +267,9 @@ export function spatialScene(
       hold({ x: x - width / 2, y: y - 16, width, height: 50 });
       return { node: tile.node, x, y, width };
     });
-  const ordered = [...devices].sort(
-    (a, b) => Number(b.node.data.bridge) - Number(a.node.data.bridge),
-  );
+  const ordered = devices
+    .filter(({ node }) => node.type !== "network")
+    .sort((a, b) => Number(b.node.data.bridge) - Number(a.node.data.bridge));
   const labels = ordered.map(({ point, node, scale }) => {
     const width = Math.min(
         220,
