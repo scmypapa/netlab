@@ -116,39 +116,26 @@ export function arrange({ nodes, edges }: TrafficScene) {
       }
     });
   }
-  const pending = new Set(zones),
-    order: Zone[] = [];
-  for (const root of [...zones].sort((a, b) => b.neighbors.size - a.neighbors.size)) {
-    if (!pending.delete(root)) continue;
-    const queue = [root];
-    for (const z of queue) {
-      order.push(z);
-      for (const n of z.neighbors.keys()) if (pending.delete(n)) queue.push(n);
-    }
-  }
-  // Golden-angle sites keep the active banks dispersed. Snap only the service
-  // lanes to a grid, leaving each bank free to sit off-centre in its block.
-  const laneX = Math.max(6, ...zones.map((z) => z.width)) + 4.4;
-  const laneZ = 7.6;
-  const sites = zones.map((_, i) => {
-    const angle = i * Math.PI * (3 - Math.sqrt(5)) + (zones.length > 4 ? 0.15 : 1.12);
-    const radius = Math.sqrt(i + 0.35) * 1.16;
-    const u = radius * Math.cos(angle),
-      v = radius * Math.sin(angle);
-    const x = Math.round(u),
-      z = Math.round(v);
-    return { x: x * laneX + (u - x) * 1.9, z: z * laneZ + (v - z) * 3.4 };
-  });
+  const obstacles: Obstacle[] = [];
+  const spacing = Math.max(11.6, ...zones.map((z) => z.width + 7.5));
+  const sites = orbits(zones.length, spacing);
+  // Prefer adjacent sites for networks sharing a router.
   const placed = new Set<Zone>();
-  for (const z of order) {
+  for (const z of zones) {
     const linked = [...z.neighbors.keys()].filter((n) => placed.has(n));
-    const cost = (site: Position) => linked.reduce((d, n) => d + Math.hypot(site.x - n.x, site.z - n.z), 0);
-    let best = 0;
-    for (let i = 1; linked.length && i < sites.length; i++) if (cost(sites[i]) < cost(sites[best])) best = i;
+    let best = 0,
+      score = Infinity;
+    for (let i = 0; i < sites.length && linked.length; i++) {
+      const cost = linked.reduce((d, n) => d + Math.hypot(sites[i].x - n.x, sites[i].z - n.z), 0);
+      if (cost < score) {
+        best = i;
+        score = cost;
+      }
+    }
     const [site] = sites.splice(best, 1);
+    placed.add(z);
     z.x = site.x;
     z.z = site.z;
-    placed.add(z);
     z.cabinets.forEach((cab, j) => {
       cab.x = z.x + (j - (z.cabinets.length - 1) / 2) * 1.2;
       cab.z = z.z;
@@ -157,34 +144,90 @@ export function arrange({ nodes, edges }: TrafficScene) {
         d.z = cab.z;
       }
     });
+    obstacles.push({ x: z.x, z: z.z, rx: z.width / 2 + 0.62, rz: 1.47 });
   }
-  for (const channel of channels) channel.points = route(channel.from, channel.to, laneX, laneZ);
-  const extent = {
-    x0: Math.min(...zones.map((z) => z.x - z.width / 2 - 0.5)),
-    x1: Math.max(...zones.map((z) => z.x + z.width / 2 + 0.5)),
-    z0: Math.min(...zones.map((z) => z.z - 1.6)),
-    z1: Math.max(...zones.map((z) => z.z + 1.7)),
-  };
-  const obstacles = zones.map(({ x, z, width }) => ({ x, z, rx: width / 2 + 0.66, rz: 1.44 }));
-  return { zones, devices, ports, channels, extent, obstacles, laneX, laneZ };
+  const radius = Math.max(
+    7,
+    ...obstacles.map((b) => Math.hypot(Math.abs(b.x) + b.rx, Math.abs(b.z) + b.rz) + 1.45),
+  );
+  const route = aisles(obstacles, Math.ceil(radius) + 2);
+  for (const c of channels) c.points = route(c.from, c.to);
+  return { zones, devices, ports, channels, obstacles, radius };
 }
 
-// Only the two short feeds leave their block. All long runs use shared aisles.
-function route(a: Zone, b: Zone, dx: number, dz: number) {
-  const ax = Math.round(a.x / dx),
-    bx = Math.round(b.x / dx);
-  const az = Math.round(a.z / dz),
-    bz = Math.round(b.z / dz);
-  const dir = Math.sign(bx - ax) || 1;
-  const other = ax === bx ? dir : -dir;
-  const point = (x: number, z: number) => new Vector3(x, 0.132, z);
-  const s = point(a.x + dir * (a.width / 2 + 0.38), a.z + 0.99);
-  const t = point(b.x + other * (b.width / 2 + 0.38), b.z + 0.99);
-  const left = (ax + dir * 0.5) * dx,
-    right = (bx + other * 0.5) * dx;
-  const aisle = (Math.floor((az + bz) / 2) + 0.5) * dz;
-  const path = [s, point(left, s.z)];
-  if (left !== right) path.push(point(left, aisle), point(right, aisle));
-  path.push(point(right, t.z), t);
-  return path;
+type Obstacle = Position & { rx: number; rz: number };
+
+// Stagger adjacent rings to leave unobstructed aisles between banks.
+function orbits(count: number, pitch: number) {
+  const sites: Position[] = [];
+  const rings: number[] = [];
+  for (let left = count; left > 0;) {
+    const n = left <= 6 ? left : Math.round(Math.sqrt(left * Math.PI) * 2 - 3.75);
+    rings.push(n);
+    left -= n;
+  }
+  let outer = 0;
+  for (const n of rings.reverse()) {
+    const radius = Math.max(outer, n === 1 ? 0 : pitch / (2 * Math.sin(Math.PI / n)));
+    const start =
+      n === 2 ? Math.PI : n === 1 ? 0 : Math.PI / 2 + (n % 2 ? 0 : Math.PI / n) + (outer ? 0.18 : 0);
+    for (let i = 0; i < n; i++) {
+      const theta = start + (2 * Math.PI * i) / n;
+      sites.push({ x: Math.round(radius * Math.cos(theta)), z: Math.round(radius * Math.sin(theta) * 0.92) });
+    }
+    outer = radius + pitch * 0.89;
+  }
+  return sites;
+}
+
+// Route once per physical run. Reuse the search grid and collapse straight runs
+// into single segments shared by picking, the fibre and the traffic animation.
+function aisles(obstacles: Obstacle[], r: number) {
+  const size = 2 * r + 1;
+  const key = (x: number, z: number) => (z + r) * size + x + r;
+  const pos = (i: number) => new Vector3((i % size) - r, 0.133, Math.floor(i / size) - r);
+  const cells = new Int32Array(size * size),
+    queue = new Int32Array(cells.length);
+  for (let i = 0; i < size; i++)
+    cells[i] = cells[(size - 1) * size + i] = cells[i * size] = cells[i * size + size - 1] = -1;
+  for (const o of obstacles)
+    for (let x = Math.ceil(o.x - o.rx); x <= o.x + o.rx; x++)
+      for (let z = Math.ceil(o.z - o.rz); z <= o.z + o.rz; z++) cells[key(x, z)] = -1;
+  function port(a: Zone, b: Zone) {
+    const gap = Math.abs(b.x - a.x) - (a.width + b.width) / 2;
+    const direction = gap < 1.3 ? -Math.sign(a.x + b.x || 1) : Math.sign(b.x - a.x);
+    const terminal = new Vector3(a.x + direction * (a.width / 2 + 0.38), 0.133, a.z + 0.99);
+    const lane = key(a.x + direction * (Math.floor(a.width / 2 + 0.62) + 1), a.z + 1);
+    return { terminal, lane };
+  }
+  return (a: Zone, b: Zone) => {
+    const { terminal: first, lane: start } = port(a, b),
+      { terminal: last, lane: end } = port(b, a);
+    const dx = Math.sign(b.x - a.x) || 1,
+      dz = (Math.sign(b.z - a.z) || 1) * size;
+    const steps = Math.abs(a.x - b.x) > Math.abs(a.z - b.z) ? [dx, dz, -dz, -dx] : [dz, dx, -dx, -dz];
+    queue[0] = start;
+    cells[start] = start;
+    let n = 1;
+    for (let i = 0; i < n && !cells[end]; i++) {
+      const p = queue[i];
+      for (const step of steps) {
+        const q = p + step;
+        if (cells[q] === 0) {
+          cells[q] = p;
+          queue[n++] = q;
+          if (q === end) break;
+        }
+      }
+    }
+    const path = [last, pos(end)];
+    if (cells[end] > 0 && end !== start) {
+      for (let p = cells[end], prev = end; p !== start; prev = p, p = cells[p])
+        if (prev - p !== p - cells[p]) path.push(pos(p));
+    }
+    if (start !== end) path.push(pos(start));
+    path.push(first);
+    for (let i = 0; i < n; i++) cells[queue[i]] = 0;
+    return path.reverse();
+  };
 }

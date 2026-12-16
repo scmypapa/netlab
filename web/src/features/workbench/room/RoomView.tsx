@@ -199,6 +199,7 @@ export default function RoomView({
             type="button"
             key={z.id}
             data-room-zone=""
+            title={z.cidr ? z.name + " · " + z.cidr : z.name}
             className={styles.tag}
             style={{ "--tone": z.color } as CSSProperties}
             aria-pressed={selected?.zone === z}

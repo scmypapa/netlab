@@ -42,7 +42,13 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
   let w = host.clientWidth,
     h = host.clientHeight;
   const aspect = () => Math.max(1, w) / Math.max(1, h);
-  const home = () => overview(zones, aspect());
+  function home() {
+    const pitch = -0.62,
+      fov = 28;
+    const span = layout.radius * Math.max(1.31 / aspect(), 0.845);
+    const d = span / Math.tan((fov * Math.PI) / 360);
+    return orbit(0, 0.8, layout.radius * 0.11, d, 0.083, pitch, fov);
+  }
   let mode: Mode = "overview";
   const start = () => (mode === "walk" ? row(zones[0], aspect(), -0.32) : home());
   let pose = start(),
@@ -120,14 +126,45 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
       }
     return cable;
   }
-  const sizes = new Map<HTMLButtonElement, { r: number; height: number }>();
+  const sizes = new Map<
+    HTMLButtonElement,
+    { r: number; height: number; nameWidth: number; nameHeight: number }
+  >();
   let header = 0,
     controlWidth = 0;
   let closeTo: Zone | undefined;
+  const occupied = zones.map((zone) => ({
+    zone,
+    box: new T.Box3().setFromCenterAndSize(V(zone.x, 1.6, zone.z), V(zone.width + 0.32, 3.1, 1.54)),
+  }));
+  const projection = new T.Matrix4(),
+    bounds = new T.Box3();
   function project() {
-    const taken: { x: number; y: number; r: number; height: number }[] = [];
-    function place(tag: HTMLButtonElement, dx: number, dz: number, cabinet: boolean) {
-      point.set(dx, 3.19, dz).project(cam);
+    const compact =
+      (pose.d * Math.tan((pose.fov * Math.PI) / 360)) / layout.radius > 1.03 || (zones.length > 7 && h < 700);
+    if (host.dataset.far !== String(compact)) {
+      host.dataset.far = String(compact);
+      sizes.clear();
+    }
+    const taken: { x: number; y: number; r: number; height: number; zone?: Zone }[] = [];
+    // Reserve projected equipment before placing labels. A tag can slide on
+    // its leader without moving the anchor or covering a neighbouring router.
+    projection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (!closeTo && mode !== "tour")
+      for (const a of occupied) {
+        bounds.copy(a.box).applyMatrix4(projection);
+        const { min, max } = bounds;
+        if (min.z < 0 || min.z > 1 || max.x < -1 || min.x > 1 || max.y < -1 || min.y > 1) continue;
+        taken.push({
+          zone: a.zone,
+          x: w * (2 + min.x + max.x) * 0.25,
+          r: w * (max.x - min.x) * 0.25,
+          y: h * (1 - min.y) * 0.5,
+          height: h * (max.y - min.y) * 0.5,
+        });
+      }
+    function place(tag: HTMLButtonElement, dx: number, dz: number, cabinet: boolean, zone?: Zone) {
+      point.set(dx, cabinet ? 3.19 : 3.22, dz).project(cam);
       const x = Math.round((w * (1 + point.x)) / 2),
         y = Math.round((h * (1 - point.y)) / 2) - (cabinet ? 10 : 0);
       if (point.z > 1 || point.z < 0 || x < 0 || x > w || y < 0 || y > h - 64) {
@@ -136,26 +173,55 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
       }
       if (!sizes.has(tag)) {
         tag.hidden = false;
+        tag.removeAttribute("data-short");
+        const name = tag.querySelector("strong");
         sizes.set(tag, {
+          nameWidth: name ? name.offsetWidth / 2 + 8 : 0,
+          nameHeight: name ? name.offsetHeight + 12 : 0,
           r: tag.offsetWidth / 2,
           height: tag.offsetHeight - parseFloat(getComputedStyle(tag).marginTop),
         });
       }
-      const { r, height } = sizes.get(tag)!;
-      const top = y - height;
-      if (
-        x < r ||
-        x > w - r ||
-        top < header ||
-        (x - r < controlWidth && top < header * 0.65 + 65) ||
-        taken.some((b) => Math.abs(b.x - x) < b.r + r + 8 && top < b.y + 4 && b.y - b.height < y + 4)
-      ) {
+      const { r, height, nameWidth, nameHeight } = sizes.get(tag)!;
+      function position(radius: number, fullHeight: number, leader: number) {
+        const top = y - fullHeight,
+          edge = y - leader;
+        if (top < header) return;
+        const offsets = [0, -0.54, 0.54, -0.82, 0.82];
+        if (leader === 6) offsets.push(-1.32, 1.32, -1.85, 1.85);
+        return offsets
+          .map((s) => x + s * radius)
+          .find(
+            (cx) =>
+              cx >= radius &&
+              cx <= w - radius &&
+              (cx - radius >= controlWidth || top >= header * 0.65 + 65) &&
+              !taken.some(
+                (b) =>
+                  (!zone || b.zone !== zone) &&
+                  top < b.y + 2 &&
+                  b.y - b.height < edge + 2 &&
+                  Math.abs(b.x - cx) < b.r + radius + 3,
+              ),
+          );
+      }
+      let cx = position(r, height, cabinet ? 0 : compact ? 10 : 12);
+      const short = cx === undefined && !cabinet;
+      if (short) cx = position(nameWidth, nameHeight, 6);
+      if (cx === undefined) {
         tag.hidden = true;
         return;
       }
-      taken.push({ x, y, r, height });
+      taken.push({ x: cx, y, r: short ? nameWidth : r, height: short ? nameHeight : height });
+      tag.toggleAttribute("data-short", short);
       tag.hidden = false;
-      tag.style.transform = "translate3d(" + x + "px," + y + "px,0) translate(-50%,-100%)";
+      const shift = x - cx;
+      if (short) {
+        const reach = shift - clamp(shift, 5 - nameWidth, nameWidth - 5);
+        tag.style.setProperty("--slant", String(reach / 6));
+        tag.style.setProperty("--anchor", shift - reach + "px");
+      } else tag.style.setProperty("--anchor", clamp(shift, 7 - r, r - 7) + "px");
+      tag.style.transform = "translate3d(" + cx + "px," + y + "px,0) translate(-50%,-100%)";
     }
     const focus = mode === "tour" ? zones[Math.floor(Math.max(0, last - tour) / 8200) % zones.length] : closeTo;
     for (const [i, { cab }] of boxes.entries()) {
@@ -164,7 +230,7 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
     }
     for (const [i, z] of zones.entries()) {
       if (focus) tags[i].hidden = true;
-      else place(tags[i], z.x, z.z - 0.48, false);
+      else place(tags[i], z.x, z.z - 0.7, false, z);
     }
   }
   function schedule(update = true) {
@@ -455,11 +521,18 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
   function resize() {
     if (!w || !h) return;
     const frame = host.parentElement!;
+    const reveal = !header && fitted && !reduced.matches && mode === "overview";
     header = frame.querySelector("header")?.offsetHeight ?? 0;
     controlWidth = (frame.querySelector<HTMLElement>("[data-room-controls]")?.offsetWidth ?? 0) + 22;
     const scale = Math.min(1.5, Math.max(1.25, devicePixelRatio), Math.sqrt(2400000 / (w * h)));
     renderer.setDrawingBufferSize(w, h, scale);
-    if (fitted && !motion) pose = goal = start();
+    if (fitted) {
+      goal = start();
+      if (reveal && header) {
+        pose = orbit(0, 0.7, layout.radius * 0.08, goal.d * 1.53, goal.yaw - 0.37, -0.552, goal.fov);
+        motion = { from: pose, start: performance.now(), duration: 2350 };
+      } else if (!motion) pose = goal;
+    }
     schedule();
   }
   const observer = new ResizeObserver(() => {
@@ -522,6 +595,7 @@ export function createViewport(host: HTMLDivElement, layout: Layout, options: Op
         o.material.dispose();
       });
       for (const t of textures) t.dispose();
+      hall.dispose();
       effect.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { art, Batch } from "./mesh";
-import type { Layout, Zone } from "./model";
+import type { Zone } from "./model";
 import type { Surface } from "./mesh";
 
 // The pitch of most of the vents is smaller than one pixel in the overview.
@@ -72,13 +72,13 @@ function circuit() {
   return map;
 }
 
-export function floor(scene: T.Scene, { x0, x1, z0, z1 }: Layout["extent"]) {
+export function floor(scene: T.Scene, radius: number) {
   const material = new T.ShaderMaterial({
     depthWrite: false,
     uniforms: {
       tiles: { value: circuit() },
       dial: {
-        value: new T.Vector3((x0 + x1) / 2, (z0 + z1) / 2, Math.max(5, Math.hypot(x1 - x0, z1 - z0) * 0.61)),
+        value: new T.Vector3(0, 0, radius),
       },
     },
     vertexShader: `varying vec3 pos;
@@ -92,26 +92,77 @@ export function floor(scene: T.Scene, { x0, x1, z0, z1 }: Layout["extent"]) {
     float dist=length(pos.xz-cameraPosition.xz);
     float radius=length(p)/dial.z;
     float px=max(.0005,fwidth(radius));
-    vec3 col=texture2D(tiles,p/8.).rgb;
+    vec3 tile=texture2D(tiles,p/8.).rgb;
     float lamp=abs(abs(fract(p.x/7.8+.5)-.5)*7.8-1.25);
     float fresnel=1.-smoothstep(.02,.65,cameraPosition.y/max(.01,dist));
-    col+=vec3(.003,.038,.14)*exp(-1.65*lamp)*(.23+fresnel);
+    float high=smoothstep(3.5,12.,cameraPosition.y);
     float a=atan(p.y,p.x)/6.2831853;
     float sector=abs(fract(a*12.+.5)-.5);
-    float ring=stripe(radius-1.,.002,px)+.47*stripe(radius-.928,.001,px);
-    ring+=stripe(radius-.974,.004,px)*smoothstep(.29,.31,sector);
+    vec2 eye=normalize(cameraPosition.xz-dial.xy+vec2(.00001));
+    float shine=dot(normalize(p+vec2(.00001)),eye);
+    vec3 blue=vec3(.008,.25,1.), ice=vec3(.12,.81,1.);
+    float gleam=pow(abs(shine),27.);
+    // A recessed dark core, a glass track and a segmented outer steel bezel.
+    vec3 col=tile*.61+vec3(.001,.006,.021);
+    col+=vec3(.003,.038,.14)*exp(-1.65*lamp)*(.16+fresnel);
+    float horizon=(1.-smoothstep(-.99,.1,shine));
+    float power=.37+.4*horizon+gleam*.38;
+    float radial=exp(-abs(radius-.95)*6.);
+    col+=blue*high*(radial*.032+.024*horizon+.004);
+    float r=radius;
     float ticks=abs(fract(a*240.+.5)-.5);
-    ring+=stripe(radius-.951,.01,px)*stripe(ticks,.084,min(.46,px*38.));
-    col+=vec3(.006,.19,.41)*ring+vec3(.001,.032,.101)*exp(-abs(radius-.97)*18.);
-    // View-dependent specular highlights travel with the camera, including during a tour.
-    vec2 eye=cameraPosition.xz-dial.xy;
-    float shine=abs(dot(normalize(p+vec2(.0001)),normalize(eye+vec2(.0001))));
-    float gleam=pow(shine,24.);
-    float markers=smoothstep(.39,.415,sector)*stripe(radius-1.026,.006,px);
-    col+=vec3(.017,.46,.79)*(ring*gleam+markers*.7);
-    col+=vec3(0.,.052,.105)*exp(-abs(radius-1.)*30.)*gleam;
-    float edge=smoothstep(.94,1.87,radius);
-    col=mix(col,vec3(.002,.009,.042),edge*.85);
+    float major=abs(fract(a*60.+.5)-.5);
+    float cut=smoothstep(.011,.022,sector);
+    float tick=stripe(ticks,.091,min(.38,px*39.));
+    float mark=stripe(major,.077,min(.24,px*10.));
+    float band=stripe(r-.987,.038,px);
+    float seal=stripe(r-1.068,.054,px);
+    col=mix(col,vec3(.002,.018,.063)+blue*.048*cut,band*.77);
+    col*=1.-.65*smoothstep(1.,1.04,r);
+    float ring=stripe(r-1.,.0019,px)+.31*stripe(r-.936,.00095,px);
+    ring+=stripe(r-.986,.005,px)*smoothstep(.26,.27,sector);
+    ring+=stripe(r-.96,.009,px)*(tick*.62+mark);
+    ring+=stripe(r-1.017,.002,px)*cut+stripe(r-1.096,.0015,px)*cut*.5;
+    ring+=stripe(r-1.078,.01,px)*mark*.48;
+    col+=ice*power*ring+blue*exp(-abs(r-1.)*45.)*.56;
+    col+=mix(blue,ice,gleam)*cut*(.03+.22*pow(fract(r*17.+.1),2.))*seal;
+    col+=vec3(.74,.97,1.)*stripe(r-.998,.003,px)*smoothstep(.44,.49,sector);
+    col+=vec3(.005,.059,.19)*exp(-abs(r-.86)*9.)*high*horizon;
+    float core=exp(-r*r*7.);
+    float contour=abs(fract(r*12.-.55)-.5);
+    col+=ice*core*(.13*exp(-contour*26.)+.068*mark*r);
+    col+=blue*core*(.04+.15*exp(-abs(r-.204)*98.));
+    col+=ice*stripe(r-.207,.003,px)*cut*.23;
+    // The inner orbits read through gaps between network islands.
+    float sub=stripe(r-.38,.0009,px)+stripe(r-.73,.001,px)+stripe(r-.68,.0008,px)*mark;
+    col+=ice*sub*.14*power;
+    float under=abs(fract(r*78.-.5)-.5);
+    float rib=abs(fract(a*192.)-.5);
+    col+=blue*smoothstep(1.02,1.11,r)*(.03+.086*exp(-under*24.)+.033*exp(-rib*19.));
+    col+=ice*exp(-abs(r-1.18)*30.)*.15;
+    col=mix(col,vec3(.0003,.001,.013),smoothstep(1.35,2.52,r));
+    float haze=exp(-abs(r-1.62)*2.3)*horizon;
+    col+=vec3(.005,.26,.94)*haze*.46;
+    float track=stripe(r-1.147,.00156,px)*.62+stripe(r-1.135,.0013,px)*.41+stripe(r-2.36,.002,px)*.27;
+    col+=ice*track*cut+ice*exp(-abs(r-1.145)*42.)*.088;
+    // Glints on the concentric etched tracks beyond the enclosure.
+    vec2 cell=vec2(r*22.,a*240.);
+    vec2 f=fract(cell)-.5;
+    float seed=fract(dot(sin(floor(cell)),vec2(147.7,121.3)));
+    col+=ice*step(.8,seed)*exp(-dot(f, f*vec2(135.,353.)))*smoothstep(1.58,2.54,r)*.45;
+    float coast=abs(fract(a*16.+.36)-.5);
+    float ribs=stripe(abs(fract(a*390.)-.5),.14,min(.48,px*57.));
+    vec3 edgeLight=mix(blue,ice,smoothstep(.32,.49,coast));
+    col+=edgeLight*stripe(r-1.116,.014,px)*ribs*smoothstep(.18,.29,coast)*.44;
+    float relay=pow(max(0.,cos((a+.052)*50.265)),28.);
+    col+=vec3(.25,.76,1.)*relay*exp(-abs(r-1.)*29.)*.58;
+    col+=vec3(.38,.84,1.)*stripe(r-1.075,.004,px)*smoothstep(.42,.48,coast);
+    col+=edgeLight*stripe(r-2.46,.002,px)*(.28+ribs)*.28;
+    col+=blue*exp(-abs(r-2.45)*13.)*.063;
+    float rimLight=.32+.68*pow(max(0.,cos((a+.013)*37.699)),6.);
+    col+=rimLight*(ice*(stripe(r-2.393,.004,px)+stripe(r-2.52,.002,px)*.35+stripe(r-2.436,.016,px)*mark)+blue*exp(-abs(r-2.397)*49.)*.55);
+    col+=vec3(.003,.14,.45)*exp(-abs(r-1.68)*5.)*(1.-horizon)*.57;
+    col+=blue*pow(.5+.5*cos(a*62.83185+.28),5.)*exp(-abs(r-2.38)*2.1)*.077;
     col+=vec3(.001,.032,.12)*fresnel*exp(-.08*abs(dist-18.));
     gl_FragColor=vec4(col,0.);
     #include <colorspace_fragment>
@@ -374,8 +425,16 @@ export function hologram(ground: ReturnType<typeof floor>) {
        float flare=smoothstep(.62,.98,arcs)*(1.-smoothstep(.98,1.,arcs));
        float wave=abs(fract(r*.94-time*.083)-.5);
        float light=flare*exp(-abs(r-.976)*35.)*.4+exp(-wave*40.)*.17;
-       light+=streak(p,1.)+streak(p.yx+vec2(1.5,2.),.72);
-       light*= (1.-scene.a)*(1.-smoothstep(1.05,1.6,r));
+       float orbit=fract(atan(p.y,p.x)*.79577+time*.16);
+       float spark=smoothstep(.59,.991,orbit)*(1.-smoothstep(.991,1.,orbit));
+       light+=spark*(exp(-abs(r-1.02)*170.)+.3*exp(-abs(r-1.02)*25.));
+       light+=(streak(p,1.)+streak(p.yx+vec2(1.5,2.),.72))*(1.-smoothstep(.89,1.,r));
+       light*= (1.-smoothstep(1.05,1.6,r));
+       float sweep=fract(atan(p.y,p.x)*.31831-time*.066);
+       float wisps=exp(-abs(r-1.143)*141.)+.45*exp(-abs(r-1.149)*520.);
+       light+=wisps*pow(sweep,6.)+exp(-abs(r-2.46)*145.)*pow(sweep,4.)*.65;
+       light+=exp(-sweep*28.)*smoothstep(.05,.3,r)*(1.-smoothstep(.65,.97,r))*.082;
+       light*=1.-scene.a;
        gl_FragColor=vec4(scene.rgb+light*vec3(.045,.58,.86),1.);
      }`,
   });

@@ -39,7 +39,7 @@ function addRail(batch: Batch, path: T.Vector3[]) {
   for (const [i, p] of points.entries()) {
     dir.subVectors(points[i + 1] || p, points[i - 1] || p).normalize();
     for (const [j, [x, y, u]] of section.entries()) {
-      coords.push(p.x + dir.z * x * 0.72, y, p.z - dir.x * x * 0.72);
+      coords.push(p.x + dir.z * x * 0.92, y, p.z - dir.x * x * 0.92);
       uv.push(u, 0.5);
       if (!i || !j) continue;
       const k = i * section.length + j,
@@ -82,7 +82,7 @@ export function buildHall(scene: T.Scene, layout: Layout) {
     if (o instanceof T.Mesh && o.material.transparent && o.material.map)
       o.material.blending = T.AdditiveBlending;
   const mirrors = floorDetails(scene, zones);
-  const ground = floor(scene, layout.extent);
+  const ground = floor(scene, layout.radius);
   const banks = zones.map((z) => {
     const group = new T.Group(),
       details = new T.Group();
@@ -92,6 +92,7 @@ export function buildHall(scene: T.Scene, layout: Layout) {
   });
   return {
     ground,
+    dispose: () => surround.skin.dispose(),
     update(cam: T.PerspectiveCamera) {
       const lens = Math.tan((cam.fov * Math.PI) / 360);
       for (const { z, details } of banks) {
@@ -105,8 +106,8 @@ export function buildHall(scene: T.Scene, layout: Layout) {
       const scale = T.MathUtils.smoothstep(cam.position.y, 3, 16);
       fog.near = 7 + Math.max(39, cam.position.y * 1.65) * scale;
       fog.far = fog.near + 37 + 41 * scale;
-      for (const face of mirrors.children as Surface[]) face.material.opacity = 0.81 - 0.29 * scale;
-      surround(cam);
+      for (const face of mirrors.children as Surface[]) face.material.opacity = 0.81 - 0.08 * scale;
+      surround.update(cam);
       ground.position.set(Math.round(cam.position.x / 10) * 10, 0, Math.round(cam.position.z / 10) * 10);
     },
   };

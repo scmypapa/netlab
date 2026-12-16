@@ -73,7 +73,7 @@ function instances(parent: T.Group, batch: Batch, coords: [number, number, numbe
     object.instanceMatrix = instances;
     object.frustumCulled = false;
     if (material.map === bloom) material.blending = T.AdditiveBlending;
-    if (material.map === groundShade) material.fog = false;
+
     parent.add(object);
     return object;
   });
@@ -95,16 +95,6 @@ function instances(parent: T.Group, batch: Batch, coords: [number, number, numbe
     for (const mesh of meshes) mesh.count = count;
   };
 }
-const groundShade = art(256, 256, (c, w, h) => {
-  const image = c.createImageData(w, h);
-  for (let i = 0; i < w * h; i++) {
-    const x = Math.abs((i % w) / w - 0.5),
-      y = Math.abs(Math.floor(i / w) / h - 0.5);
-    const d = Math.hypot(Math.max(0, x - 0.322) * 6.1, Math.max(0, y - 0.199) * 3.2);
-    image.data[4 * i + 3] = 195 * Math.max(0, 1 - d) ** 2;
-  }
-  c.putImageData(image, 0, 0);
-});
 // Fade the repeating trusses into the background before the next tile enters view.
 function ceilingHaze(shader: T.WebGLProgramParametersWithUniforms) {
   shader.vertexShader =
@@ -178,136 +168,180 @@ function trusses(scene: T.Group) {
   for (const mesh of scene.children as Surface[]) mesh.material.onBeforeCompile = ceilingHaze;
   return visible;
 }
-function stanchions(scene: T.Group, { extent, obstacles }: Layout) {
-  const b = new Batch(),
-    box = b.box.bind(b);
-  b.panel(groundShade, 0, 0.005, 0, 1.97, 3.23, 0, -pi / 2, 0x000000, true);
-  box(0, 0.18, 0, 1.13, 0.36, 1.25, 0x253241);
-  box(0, 2.95, 0, 0.8, 5.56, 0.79, 0x2c4050);
-  for (const s of [-1, 1]) {
-    box(0.38 * s, 2.95, 0, 0.15, 5.8, 0.94, 0x24384b);
-    box(0.405 * s, 2.95, 0.458 * s, 0.067, 5.43, 0.052, 0x7b8c95);
-    box(0, 2.9, 0.402 * s, 0.55, 5.17, 0.037, 0x131e2a);
-    box(0, 2.91, 0.439 * s, 0.143, 3.7, 0.045, 0x21ccff, true);
-    b.panel(bloom, 0, 2.91, 0.47 * s, 1, 5.33, s < 0 ? pi : 0, 0, 0x038bff, true);
-    box(0, 4.98, 0.44 * s, 0.545, 0.232, 0.1, 0x455b70);
-    box(0, 0.53, 0.45 * s, 0.73, 0.39, 0.13, 0x192637);
-    for (let j = -2; j < 3; j++)
-      box(j * 0.13, 0.53, 0.525 * s, 0.054, 0.19, 0.01, 0xe19541, false, 0, 0, -0.46);
-    box(s * 0.71, 5.79, 0, 1.7, 0.305, 0.59, 0x566372);
-    box(s * 0.77, 5.18, 0, 1.69, 0.211, 0.34, 0x394d5f, false, 0, 0, s * 0.87);
+// One radial curtain for the whole city. The emissive shafts rise from
+// selected roofs only and dissolve into the atmosphere before a fly-through.
+function skyline(scene: T.Scene, matrices: T.Matrix4[], seeds: number[], radius: number) {
+  const geometry = new T.InstancedBufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const lights: number[] = [];
+  for (const [i, m] of matrices.entries()) {
+    if (seeds[i] < 0.79) continue;
+    lights.push(m.elements[12], m.elements[13] * 2, m.elements[14], (seeds[i] - 0.79) / 0.21);
   }
-  const positions: [number, number, number?][] = [];
-  for (let i = -3; i <= 3; i++)
-    for (let j = -3; j <= 3; j++) {
-      const x = i * 9.6 + 4.8,
-        z = j * 10.2 - 2.65;
-      if (x > extent.x0 - 1.4 && x < extent.x1 + 1.4 && z > extent.z0 - 2.1 && z < extent.z1 + 9) continue;
-      positions.push([x, z]);
-      obstacles.push({ x, z, rx: 0.85, rz: 0.9 });
-    }
-  return instances(scene, b, positions);
-}
-// One instanced mesh for all background banks. Only active banks have a label or a hit target.
-function districts(scene: T.Scene, { zones, laneX: dx, laneZ: dz, extent, obstacles }: Layout) {
-  const geo = new T.BoxGeometry();
-  const { uv, normal } = geo.attributes;
-  for (let i = 0; i < uv.count; i++) {
-    const face = normal.getY(i) === 1 ? 2 : Math.abs(normal.getZ(i)) === 1 ? 0 : 1;
-    uv.setX(i, (face + uv.getX(i) * 0.98 + 0.01) / 3);
-  }
-  const occupied = new Set(zones.map((z) => Math.round(z.x / dx) + ":" + Math.round(z.z / dz)));
-  const transforms: T.Matrix4[] = [],
-    colors: T.Color[] = [];
-  const shade = new Batch();
-  for (let i = Math.floor(extent.x0 / dx) - 2; i <= Math.ceil(extent.x1 / dx) + 2; i++)
-    for (let j = Math.floor(extent.z0 / dz) - 3; j <= Math.ceil(extent.z1 / dz) + 3; j++) {
-      if (occupied.has(i + ":" + j) || occupied.has(i + ":" + (j - 1))) continue;
-      let seed = Math.imul(i + 43, 73856093) ^ Math.imul(j + 47, 19349663);
-      const rand = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-      const outside =
-        i * dx < extent.x0 - 3 || i * dx > extent.x1 + 3 || j * dz < extent.z0 - 2 || j * dz > extent.z1 + 2;
-      const rows = outside ? 3 : rand() < 0.52 ? 1 : 2;
-      const side = rand() > 0.55;
-      for (let row = 0; row < rows; row++) {
-        const count = 2 + Math.floor(rand() * (side ? 3 : 5));
-        const x = i * dx + (side ? (row - (rows - 1) / 2) * 2.45 : rand() * 1.45 - 0.72);
-        const z = j * dz + (side ? 0 : (row - (rows - 1) / 2) * 1.96);
-        const scale = 0.74 + rand() * 0.22,
-          size = count * scale,
-          width = side ? 1.24 : size,
-          depth = side ? size : 1.24;
-        const h = (outside ? 2.6 : 1.65) * scale * (0.79 + rand() * 0.42);
-        const tint = new T.Color(0x4492ed).multiplyScalar(0.28 + 0.32 * rand());
-        for (let k = 0; k < count; k++) {
-          const shift = (k - (count - 1) / 2) * scale;
-          const m = new T.Matrix4().makeRotationY(side ? pi / 2 : 0);
-          m.scale(new T.Vector3(scale * 0.99, h, 1.24)).setPosition(
-            x + (side ? 0 : shift),
-            h / 2,
-            z + (side ? shift : 0),
-          );
-          transforms.push(m);
-          colors.push(tint);
-        }
-        obstacles.push({ x, z, rx: width / 2 + 0.2, rz: depth / 2 + 0.2 });
-        shade.panel(groundShade, x, 0.005, z, width * 1.55, depth * 2.45, 0, -pi / 2, 0x000000, true);
-      }
-    }
-  const blocks = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ map: bankSkin() }), transforms.length);
-  transforms.forEach((m, i) => {
-    blocks.setMatrixAt(i, m);
-    blocks.setColorAt(i, colors[i]);
-  });
-  const district = new T.Group();
-  shade.finish(district);
-  district.add(blocks);
-  scene.add(district);
-  return blocks.material;
+  geometry.setAttribute("emitter", new T.InstancedBufferAttribute(new Float32Array(lights), 4));
+  geometry.instanceCount = lights.length / 4;
+  const shafts = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      uniforms: { radius: { value: radius } },
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader: `attribute vec4 emitter;uniform float radius;
+      varying vec2 local;
+      varying float fade;
+      void main(){
+        vec3 p=emitter.xyz;
+        float side=dot(normalize(cameraPosition.xz+vec2(.0001)),normalize(p.xz));
+        float rear=1.-smoothstep(-.18,.73,side);
+        float scale=mix(1.,.18+.82*(1.-smoothstep(-.28,.83,side))+.18*(length(p.xz)/radius-1.),smoothstep(4.,13.,cameraPosition.y));
+        p.y*=scale;
+        fade=smoothstep(5.,14.,cameraPosition.y)*rear*emitter.w*(1.-smoothstep(1.8,2.39,length(p.xz)/radius));
+        vec4 eye=viewMatrix*vec4(p,1.);
+        eye.x+=position.x*radius*.17;
+        eye.y+=position.y*radius*(.26+emitter.w*.73);
+        gl_Position=projectionMatrix*eye;
+        local=position.xy*2.;
+      }`,
+      fragmentShader: `varying vec2 local;varying float fade;
+      void main(){
+        vec2 v=abs(local);
+        float ray=(.25*exp(-v.x*4.)+.56*exp(-v.x*69.))*exp(-v.y*3.7);
+        float point=exp(-v.y*110.-v.x*16.)+exp(-v.y*300.-v.x*3.);
+        vec3 tint=mix(vec3(.015,.36,1.),vec3(.52,1.,1.),min(1.,point));
+        gl_FragColor=vec4(tint,fade*(ray+point)*(1.-v.y));
+      }`,
+    }),
+  );
+  shafts.frustumCulled = false;
+  scene.add(shafts);
 }
 
+// Follow the curvature of the platform. At eye level the outer banks are physical
+// enclosures. At altitude their silhouettes and LEDs form a relief of the perimeter.
+function perimeter(scene: T.Scene, { radius: r, obstacles }: Layout) {
+  const geo = new T.BoxGeometry();
+  const transforms: T.Matrix4[] = [],
+    seeds: number[] = [];
+  let seed = 17433;
+  const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
+  const scale = r / 16;
+  for (let i = 0; i < 10; i++) {
+    const radius = r * (1.215 + i * 0.123),
+      count = Math.round((2 * pi * radius) / (1.34 * scale));
+    for (let j = 0; j < count; j++) {
+      const a = ((j + 0.25 * (i % 3)) * 2 * pi) / count;
+      const group = 0.55 + 0.26 * Math.cos(a * 6 - 0.42) + 0.19 * Math.sin(a * 13 + i * 0.44);
+      if (rand() > 0.44 + group * 0.5 || Math.abs(Math.sin(4 * a + 0.1)) < 0.073) continue;
+      const width = scale * (0.57 + 0.62 * rand()),
+        depth = scale * (0.89 + 0.75 * rand());
+      const height = scale * (0.86 + (0.33 + i * 0.146) * group * (1.5 + rand() ** 2.45 * 6.7));
+      const x = radius * Math.sin(a),
+        z = radius * Math.cos(a);
+      const m = new T.Matrix4().makeRotationY(a);
+      m.scale(new T.Vector3(width, height, depth)).setPosition(x, height / 2, z);
+      transforms.push(m);
+      seeds.push(rand());
+      obstacles.push({ x, z, rx: width * 0.55, rz: depth * 0.55 });
+    }
+  }
+  geo.setAttribute("seed", new T.InstancedBufferAttribute(new Float32Array(seeds), 1));
+  const material = new T.ShaderMaterial({
+    uniforms: { radius: { value: r }, skin: { value: bankSkin() } },
+    vertexShader: `attribute float seed; uniform float radius;
+      varying vec2 tex, face;
+      varying vec4 block;
+      varying float height,farSide;
+      void main(){
+        vec3 origin=instanceMatrix[3].xyz;
+        vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+        float high=smoothstep(4.,13.,cameraPosition.y);
+        farSide=dot(normalize(origin.xz),normalize(cameraPosition.xz+vec2(.0001)));
+        float d=length(origin.xz)/radius;
+        float front=smoothstep(-.28,.83,farSide);
+        float tier=length(instanceMatrix[1].xyz)/radius;
+        p.y*=mix(1.,.18+.82*(1.-front)+.18*(d-1.),high);
+        height=p.y/radius;
+        tex=vec2(((normal.y>.5?2.:abs(normal.z)>.5?0.:1.)+.01+uv.x*.98)/3.,uv.y);
+        face=uv;
+        block=vec4(seed,d,normal.y>.5?2.:.58+.32*normal.x+.12*normal.z,tier);
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: `uniform float radius;uniform sampler2D skin;
+      varying vec2 tex, face; varying vec4 block; varying float height,farSide;
+      void main(){
+        float high=smoothstep(4.,13.,cameraPosition.y);
+        vec2 border=min(face,1.-face);
+        float line=min(border.x/max(fwidth(face.x),.001),border.y/max(fwidth(face.y),.001));
+        float rim=1.-smoothstep(.08,1.1,line);
+        float roof=step(1.,block.z);
+        float y=face.y*(block.w*115.);
+        float lamp=step(.74,fract(.17*floor(y)+block.x*5.));
+        float windowLight=step(.45,fract(face.x*5.))*step(.51,fract(y))*lamp*(1.-smoothstep(.4,1.2,fwidth(y)));
+        float shine=pow(block.x,4.);
+        float light=height*1.8+.23*roof+.16;
+        float fade=1.-smoothstep(1.7,2.42,block.y);
+        vec3 dir=mix(vec3(.015,.098,1.),vec3(.012,.5,1.),block.x);
+        vec3 col=vec3(.001,.008,.039)+texture2D(skin,tex).rgb*vec3(.02,.27,.68)*mix(1.3,.33,high);
+        float contour=(.058+rim*.51+windowLight*1.28*(1.-roof))*(.28+shine*1.5);
+        float stripe=step(.92,fract(face.y*6.))*step(.52,block.x);
+        float horizon=exp(-height*13.)*pow(.5-.5*farSide,2.);
+        col+=high*(vec3(.006,.22,1.)*horizon*.43+dir*.11*stripe*(1.-roof));
+        col+=dir*(.34+.17*rim)*smoothstep(.04,.48,height)*high;
+        col+=dir*high*(light*contour*block.z+.048*exp(-height*35.));
+        col+=vec3(.09,.76,1.)*step(.92,block.x)*step(.96,face.y)*(1.-roof)*high*.69;
+        col+=dir*high*pow(max(0.,farSide),2.)*(.018+rim*.052)*(.34+block.x);
+        col=mix(vec3(.001,.005,.029),col,fade*(1.-smoothstep(.17,.95,farSide)*.45));
+        gl_FragColor=vec4(col,1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const banks = new T.InstancedMesh(geo, material, seeds.length);
+  transforms.forEach((m, i) => banks.setMatrixAt(i, m));
+  scene.add(banks);
+  skyline(scene, transforms, seeds, r);
+  return material.uniforms.skin.value;
+}
 export function infrastructure(scene: T.Scene, layout: Layout) {
-  const overhead = new T.Group(),
-    ground = new T.Group();
-  const blocks = districts(scene, layout);
-  const ceiling = trusses(overhead),
-    posts = stanchions(ground, layout);
+  const overhead = new T.Group();
+  const skin = perimeter(scene, layout);
+  const ceiling = trusses(overhead);
   const view = new T.Frustum(),
     clip = new T.Matrix4();
 
-  const near = new T.Color(0x568de5),
-    distant = new T.Color(0x4a73bd);
-  scene.add(overhead, ground);
-  return (cam: T.PerspectiveCamera) => {
-    const y = cam.position.y;
-    overhead.visible = y < 5.08;
-    const focus = T.MathUtils.smoothstep(y, 4.4, 12);
-    blocks.color.setScalar(1.95 - 0.95 * focus);
+  scene.add(overhead);
+  const update = (cam: T.PerspectiveCamera) => {
+    overhead.visible = cam.position.y < 5.08;
     cam.updateMatrixWorld();
     clip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     view.setFromProjectionMatrix(clip);
-    posts(view);
+
     if (overhead.visible) {
       overhead.position.set(Math.round(cam.position.x / 7.8) * 7.8, 0, Math.round(cam.position.z / 7.8) * 7.8);
       overhead.updateMatrix();
       ceiling(view.setFromProjectionMatrix(clip.multiply(overhead.matrix)));
     }
-    const fraction = T.MathUtils.smoothstep(y, 4, 15);
-    for (const item of ground.children as Surface[]) item.material.color.lerpColors(near, distant, fraction);
   };
+  return { update, skin };
 }
 
 // A soft backlight and narrow shafts share one texture for the whole hall.
 const wash = art(512, 256, (c, w, h) => {
   const g = c.createLinearGradient(0, 0, 0, h);
   g.addColorStop(0, "#fff0");
-  g.addColorStop(0.67, "#fff4");
+  g.addColorStop(0.67, "#fff7");
   g.addColorStop(1, "#fff0");
   c.fillStyle = g;
   c.fillRect(0, 0, w, h);
   for (let i = 0; i < 32; i++) {
-    c.fillStyle = i % 5 ? "#ffffff0b" : "#ffffff18";
-    c.fillRect((i * 73) % w, 0, 3 + ((i * 23) % 11), h);
+    c.fillStyle = i % 5 ? "#ffffff13" : "#ffffff34";
+    c.fillRect((i * 73) % w, 0, 2 + ((i * 23) % 11), h);
+    c.fillStyle = "#ffffffcd";
+    c.fillRect((i * 73) % w, (i * 23) % 140, 2, 2.6);
   }
   c.globalCompositeOperation = "destination-in";
   c.translate(w / 2, h / 2);
@@ -324,7 +358,7 @@ export function bayTrim(b: Batch, z: Zone) {
   const box = b.box.bind(b),
     panel = b.panel.bind(b);
   b.at(z.x, 0, z.z);
-  panel(wash, 0, 3, -0.84, w * 1.7, 6.8, 0, 0, color, true);
+  panel(wash, 0, 3.24, -0.84, w * 1.82, 8.48, 0, 0, color, true);
   panel(bloom, 0, 3.12, 0.82, w * 1.27, 0.78, 0, 0, color, true);
   panel(bloom, 0, 0.14, 1.31, w * 1.4, 0.52, 0, 0, color, true);
   for (const dir of [-1, 1]) {
