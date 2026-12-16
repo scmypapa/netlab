@@ -60,7 +60,7 @@ Netlab 采用 **Controller（控制面）** + **Node（执行节点）** 分布�
 
 ### 1. 虚拟化与容器
 
-* **设备视图**：在拓扑画布中切换平面与 3D 视图，聚焦查看虚拟机和容器。
+* **设备视图**：拓扑支持平面、空间和立体三种视图。立体模式按网段展示机柜，支持漫游和自动巡游。
 * **关停进度**：按实例展示停止状态，重试时仅处理已确认仍在运行或暂停的实例。
 * **虚拟机（QEMU/KVM）**：支持 BIOS、UEFI、Secure Boot；支持 vTPM、独立 NVRAM、CPU 拓扑、来宾 NUMA、cloud-init / Cloudbase-Init 初始化，以及首次启动时通过 QEMU Guest Agent 写入初始化文件。
 * **容器（containerd + runc）**：支持标准 OCI/Docker 镜像、持久化卷、CPU 与内存限额（cgroups）以及重启策略；CPU 支持 0.01 核粒度，镜像声明的数据卷纳入资产配置与容量调度。停止时先发送镜像停止信号，等待 10 秒，超时后终止剩余进程。
@@ -127,7 +127,7 @@ Netlab 采用 **Controller（控制面）** + **Node（执行节点）** 分布�
 ```bash
 # 获取发布包并解压
 curl -fL -o netlab_linux_amd64.tar.gz \
-  https://github.com/scmypapa/netlab/releases/download/v1.3.3/netlab_linux_amd64.tar.gz
+  https://github.com/scmypapa/netlab/releases/download/v1.3.4/netlab_linux_amd64.tar.gz
 mkdir netlab-release && tar -xzf netlab_linux_amd64.tar.gz -C netlab-release
 
 # 运行自动化安装脚本
@@ -273,6 +273,7 @@ curl -H "Authorization: Bearer <Your-Token>" \
 - 项目各组件尊重并保留上游开源项目的协议：QEMU/KVM、libvirt、containerd、OVN/Open vSwitch、VictoriaMetrics、Restic、Apache Guacamole、noVNC、React Flow、Suricata、GoFlow2。
 - 界面使用 Inter 与 JetBrains Mono 字体，均遵循 SIL Open Font License 1.1；随前端文件保留许可文本。
 - 拓扑自动布局使用 ELK.js，遵循 Eclipse Public License 2.0；随前端文件保留许可及来源说明。
+- 立体视图使用 Three.js，遵循 MIT 许可证，许可文本随前端文件提供。
 - 共享报文解析使用 singleflight，遵循 BSD-3-Clause；随前端文件保留许可文本。
 
 ## 文档
