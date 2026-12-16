@@ -3,7 +3,7 @@ import { Batch, art, type Surface } from "./mesh";
 import type { Layout } from "./model";
 import { racks } from "./rack";
 import { rounded } from "./flow";
-import { infrastructure, bayTrim } from "./architecture";
+import { perimeter, bayTrim } from "./architecture";
 import { floor, plinth, floorDetails } from "./floor";
 // One rail with a continuous inlay. Straight spans need only two cross-sections.
 const inlay = art(128, 4, (c, w, h) => {
@@ -57,7 +57,7 @@ function addRail(batch: Batch, path: T.Vector3[]) {
 }
 export function buildHall(scene: T.Scene, layout: Layout) {
   const { zones, channels } = layout;
-  const surround = infrastructure(scene, layout);
+  const skin = perimeter(scene, layout);
   scene.background = new T.Color(0x041735);
   const fog = (scene.fog = new T.Fog(0x041735, 7, 38));
   const shell = new Batch(),
@@ -92,7 +92,7 @@ export function buildHall(scene: T.Scene, layout: Layout) {
   });
   return {
     ground,
-    dispose: () => surround.skin.dispose(),
+    dispose: () => skin.dispose(),
     update(cam: T.PerspectiveCamera) {
       const lens = Math.tan((cam.fov * Math.PI) / 360);
       for (const { z, details } of banks) {
@@ -104,10 +104,10 @@ export function buildHall(scene: T.Scene, layout: Layout) {
         details.visible = distance * lens < (details.visible ? 10 : 9);
       }
       const scale = T.MathUtils.smoothstep(cam.position.y, 3, 16);
-      fog.near = 7 + Math.max(39, cam.position.y * 1.65) * scale;
+      const distanceToFloor = Math.hypot(cam.position.x, cam.position.z) - layout.radius;
+      fog.near = 7 + Math.max(distanceToFloor, Math.max(39, cam.position.y * 1.65) * scale);
       fog.far = fog.near + 37 + 41 * scale;
       for (const face of mirrors.children as Surface[]) face.material.opacity = 0.81 - 0.08 * scale;
-      surround.update(cam);
       ground.position.set(Math.round(cam.position.x / 10) * 10, 0, Math.round(cam.position.z / 10) * 10);
     },
   };
