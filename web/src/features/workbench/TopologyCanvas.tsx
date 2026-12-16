@@ -30,6 +30,7 @@ import {
   LoaderCircle,
   Layers,
   Grid2X2,
+  Server,
   Box,
   Maximize,
   Minimize,
@@ -51,6 +52,7 @@ import {
 } from "react";
 import { AssetModels, modelRef } from "./AssetModels";
 import type { AddressFocus } from "./useAddressEdit";
+import type { CanvasMode } from "./useCanvasMode";
 import type { SpatialControls } from "./SpatialView";
 import type { AssetFocus } from "./useAssetFocus";
 import { workspaceMotionDuration } from "../../foundation/AnimatedPanel";
@@ -104,6 +106,8 @@ const Links = createContext<
   (DiagramLinks & { models: string; signal: number }) | null
 >(null);
 type Props = DiagramLinks & {
+  canvas: CanvasMode;
+  environmentName: string;
   presentation: AssetFocus;
   nodes: TopologyNode[];
   edges: Edge[];
@@ -124,6 +128,8 @@ export function TopologyCanvas(props: Props) {
 }
 
 function Canvas({
+  canvas,
+  environmentName,
   presentation,
   nodes: initialNodes,
   edges: initialEdges,
@@ -140,13 +146,13 @@ function Canvas({
 }: Props) {
   const models = useId();
   const [pulse, setPulse] = useState(0);
-  const [spatial, setSpatial] = useState(false);
+  const { mode, Room, choose } = canvas;
   const [overview, setOverview] = useState(false);
   const orbitControls = useRef<SpatialControls>(null);
   const [viewer, setViewer] = useState<OrbitModule>();
   const SpatialView = viewer?.default;
-  const pending = spatial && !editing && !SpatialView;
-  const space = spatial && !editing && !!SpatialView;
+  const pending = mode === "space" && !editing && !SpatialView;
+  const space = !editing && ((mode === "space" && !!SpatialView) || !!Room);
   const controls = useMemo(
     () => ({
       models,
@@ -211,7 +217,7 @@ function Canvas({
       },
       () => {
         if (!live) return;
-        setSpatial(false);
+        choose("flat");
         setError("未能加载空间视图，请刷新后重试。");
       },
     );
@@ -315,6 +321,7 @@ function Canvas({
     };
   }, [
     focusRequest,
+    space,
     measured,
     getNode,
     getNodes,
@@ -333,6 +340,7 @@ function Canvas({
     <div
       ref={container}
       className={styles.frame}
+      data-room={!!Room && space}
       aria-label="拓扑画布"
       data-space={space}
       data-focused={!!presentation.current}
@@ -447,14 +455,27 @@ function Canvas({
             )}
           </ReactFlow>
         </div>
-        {space && SpatialView && (
+        {space && Room && (
+          <Room
+            title={fullscreen ? environmentName : undefined}
+            graph={{ nodes: initialNodes, edges: initialEdges }}
+            ref={orbitControls}
+            selection={selection}
+            focusRequest={focusRequest}
+            locked={locked}
+            onSelect={onSelect}
+            onContext={onContext}
+            onPort={onPort}
+          />
+        )}
+        {space && !Room && SpatialView && (
           <SpatialView
             presentation={presentation}
             models={models}
             flat={() => {
               if (!locked) {
                 presentation.leave();
-                setSpatial(false);
+                choose("flat");
               }
             }}
             nodes={nodes}
@@ -482,14 +503,14 @@ function Canvas({
               <button
                 aria-label="平面"
                 aria-pressed={!space}
-                onClick={() => setSpatial(false)}
+                onClick={() => choose("flat")}
               >
                 <Grid2X2 size={15} />
                 <span>平面</span>
               </button>
               <button
                 aria-label="空间"
-                aria-pressed={space}
+                aria-pressed={space && !Room}
                 aria-busy={pending}
                 onPointerEnter={(e) => {
                   if (e.pointerType === "mouse") warmOrbit();
@@ -497,7 +518,7 @@ function Canvas({
                 onFocus={warmOrbit}
                 onClick={() => {
                   setError(undefined);
-                  setSpatial(true);
+                  choose("space");
                 }}
               >
                 {pending ? (
@@ -506,6 +527,23 @@ function Canvas({
                   <Box size={15} />
                 )}
                 <span>空间</span>
+              </button>
+              <button
+                type="button"
+                aria-label="立体"
+                aria-pressed={!!Room}
+                aria-busy={canvas.loading}
+                onClick={() => {
+                  setError(undefined);
+                  choose("room");
+                }}
+              >
+                {canvas.loading ? (
+                  <LoaderCircle size={15} className={styles.pending} />
+                ) : (
+                  <Server size={15} />
+                )}
+                <span>立体</span>
               </button>
               <i />
             </>
@@ -576,9 +614,9 @@ function Canvas({
             {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
         </div>
-        {error && (
+        {(error || canvas.failed) && (
           <div className={styles.error} role="alert">
-            {error}
+            {error || "无法加载立体视图，请重试。"}
           </div>
         )}
       </Links.Provider>

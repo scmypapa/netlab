@@ -47,6 +47,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { PacketInspector } from "./PacketInspector";
 import { PacketList } from "./PacketWorkspace";
+import type { CanvasMode } from "./useCanvasMode";
 import { TrafficGraph, type TrafficScene } from "./TrafficGraph";
 import { TrafficRecords, Endpoints } from "./TrafficRecords";
 import { TrafficTimeline } from "./TrafficTimeline";
@@ -80,6 +81,7 @@ const saveBlob = (blob: Blob, name: string) => {
 };
 
 export default function TrafficWorkspace({
+  canvas,
   environment,
   graph,
   colors,
@@ -87,6 +89,7 @@ export default function TrafficWorkspace({
 }: {
   environment: Environment;
   graph: TrafficScene;
+  canvas: CanvasMode;
   colors: Map<string, string>;
   onView?: (view: Schema<"CanvasView">) => Promise<unknown>;
 }) {
@@ -681,7 +684,7 @@ export default function TrafficWorkspace({
           ))}
         </div>
       )}
-      {fullscreen && (
+      {fullscreen && !canvas.Room && (
         <div className={styles.screenTitle}>
           <strong>{environment.name}</strong>
           <span>流量</span>
@@ -697,6 +700,9 @@ export default function TrafficWorkspace({
           inert={packets}
         >
           <TrafficGraph
+            environmentName={environment.name}
+            alerts={records.length}
+            canvas={canvas}
             graph={graph}
             colors={colors}
             links={visible}

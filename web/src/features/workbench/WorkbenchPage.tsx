@@ -61,6 +61,7 @@ import { ServiceDrawer } from "./ServiceDrawer";
 import { StorageUsage } from "./StorageUsage";
 import { TaskTray } from "./TaskTray";
 import { readStopEvidence, stopLabel } from "./stopProgress";
+import { useCanvasMode } from "./useCanvasMode";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { VPNDrawer } from "./VPNDrawer";
 import { ListPagination } from "../../foundation/ListPagination";
@@ -88,6 +89,7 @@ export function WorkbenchPage() {
 
 function Workbench({ id }: { id: string }) {
   const workbench = useWorkbench(id);
+  const canvas = useCanvasMode();
   const handset = useMediaQuery("(max-width:760px)", false, {
     getInitialValueInEffect: false,
   });
@@ -1145,6 +1147,7 @@ function Workbench({ id }: { id: string }) {
             ) : traffic ? (
               <Suspense fallback={<Loading />}>
                 <TrafficWorkspace
+                  canvas={canvas}
                   graph={graph}
                   colors={colors}
                   environment={environment}
@@ -1408,6 +1411,8 @@ function Workbench({ id }: { id: string }) {
               <Loading />
             ) : (
               <TopologyCanvas
+                environmentName={environment.name}
+                canvas={canvas}
                 presentation={presentation}
                 focusRequest={focusRequest}
                 focus={address.focus}

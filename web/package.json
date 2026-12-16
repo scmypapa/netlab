@@ -28,7 +28,8 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-markdown": "10.1.0",
-    "react-router-dom": "^7.9.3"
+    "react-router-dom": "^7.9.3",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.1",
@@ -36,6 +37,7 @@
     "@types/novnc__novnc": "1.6.0",
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
+    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "^5.0.3",
     "openapi-typescript": "^7.9.1",
     "prettier": "^3.6.2",

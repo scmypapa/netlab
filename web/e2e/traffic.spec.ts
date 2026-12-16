@@ -898,3 +898,25 @@ test("缩放速率图限定报文时间，点击标记定位告警，回到实�
     page.getByRole("button", { name: "暂停", exact: true }),
   ).toBeVisible();
 });
+
+test("立体流量沿用通信对象与报文联动", async ({ page }) => {
+  const { requests } = await fixture(page);
+  await page.setViewportSize({ width: 1536, height: 905 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  const graph = page.getByRole("region", { name: "资产通信图" });
+  await graph.getByRole("button", { name: "立体", exact: true }).click();
+  const scene = graph.getByRole("group", { name: "立体拓扑" });
+  await expect(scene.locator("canvas")).toBeVisible();
+  await expect(scene.getByRole("button", { name: /Entry LAN/ })).toBeVisible();
+  await page.getByRole("button", { name: "全屏分析", exact: true }).click();
+  await expect(scene.locator("header")).toContainText("企业网络实验室");
+  await expect(scene).toContainText("ET WEB_SERVER Suspicious request");
+  await graph.getByRole("button", { name: "退出全屏" }).click();
+  await scene.getByRole("button", { name: "设备列表" }).click();
+  await scene.getByRole("button", { name: /DC01/ }).click();
+  await page.getByRole("button", { name: "查看报文", exact: true }).click();
+  await expect
+    .poll(() => packetCalls(requests).at(-1)?.url.searchParams.get("assetId"))
+    .toBe("dc");
+});

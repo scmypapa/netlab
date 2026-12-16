@@ -45,6 +45,11 @@
   color: var(--text);
   background: var(--surface-hover);
 }
+.tools button[aria-pressed="true"]:not(:has(i)) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
 .tools i {
   width: 26px;
   height: 15px;
@@ -80,4 +85,16 @@
   .tools i:after {
     transition: transform 0.18s;
   }
+}
+
+.graph[data-room="true"] .tools {
+  --surface: #041631ee;
+  --line: #4bbcff54;
+  --accent: #edfbff;
+  --accent-soft: #095894;
+  --sub: #d3e9ff;
+  --muted: #c8e1ff;
+  --surface-hover: #103466;
+  --text: #fff;
+  box-shadow: 0 5px 22px #010b20a3;
 }

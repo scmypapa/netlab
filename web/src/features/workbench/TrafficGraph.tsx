@@ -1,4 +1,5 @@
 import { useReducedMotion } from "@mantine/hooks";
+import type { CanvasMode } from "./useCanvasMode";
 import type { Edge } from "@xyflow/react";
 import { Minimize, PanelRightOpen, Scan } from "lucide-react";
 import {
@@ -20,6 +21,9 @@ import styles from "./TrafficGraph.module.css";
 
 export type TrafficScene = { nodes: TopologyNode[]; edges: Edge[] };
 type Props = {
+  canvas: CanvasMode;
+  environmentName: string;
+  alerts: number;
   graph: TrafficScene;
   colors: Map<string, string>;
   links: TrafficLink[];
@@ -91,6 +95,9 @@ function cableIndex(edges: Edge[], links: TrafficLink[]) {
   };
 }
 export const TrafficGraph = memo(function TrafficGraph({
+  canvas,
+  environmentName,
+  alerts,
   graph,
   colors,
   links,
@@ -107,6 +114,7 @@ export const TrafficGraph = memo(function TrafficGraph({
   onExpand,
   onExit,
 }: Props) {
+  const { Room, choose } = canvas;
   const control = useRef<SpatialControls>(null);
   const reduced = useReducedMotion();
   const [tracking, track] = useState<TrafficLink>();
@@ -144,7 +152,7 @@ export const TrafficGraph = memo(function TrafficGraph({
     else if (scope) control.current?.frame([scope]);
     else if (previous.current) control.current?.frame([]);
     previous.current = !!(scope || selected);
-  }, [ready, scope, selected]);
+  }, [ready, scope, selected, Room]);
   const nextTarget = useEffectEvent((turn: number) =>
     current?.alert || !links.length ? current : links[turn % links.length],
   );
@@ -173,7 +181,7 @@ export const TrafficGraph = memo(function TrafficGraph({
       control.current?.stop();
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [auto, paused, selected, reduced, ready]);
+  }, [auto, paused, selected, reduced, ready, Room]);
   const takeOver = () => {
     if (auto) {
       track(undefined);
@@ -183,6 +191,7 @@ export const TrafficGraph = memo(function TrafficGraph({
   return (
     <section
       className={styles.graph}
+      data-room={!!Room}
       aria-label="资产通信图"
       style={{ "--flow-target": incident } as CSSProperties}
     >
@@ -192,7 +201,24 @@ export const TrafficGraph = memo(function TrafficGraph({
         onPointerDownCapture={takeOver}
         onKeyDownCapture={takeOver}
       >
-        {ready && (
+        {ready && Room && (
+          <Room
+            title={fullscreen ? environmentName : undefined}
+            ref={control}
+            graph={graph}
+            selection={scope}
+            traffic={{
+              current: subject,
+              owners,
+              paused,
+              onSelect,
+              connections: links.length,
+              alerts,
+            }}
+            onSelect={(id) => (id ? onAsset(id) : onSelect())}
+          />
+        )}
+        {ready && !Room && (
           <SpatialView
             ref={control}
             activity={activity}
@@ -213,7 +239,27 @@ export const TrafficGraph = memo(function TrafficGraph({
       {!links.length && !current && ready && (
         <span className={styles.quiet}>当前范围内无通信</span>
       )}
+      {canvas.failed && (
+        <span role="alert" className={styles.quiet}>
+          无法加载立体视图，请重试。
+        </span>
+      )}
       <div className={styles.tools}>
+        <button
+          type="button"
+          aria-pressed={!Room}
+          onClick={() => choose("space")}
+        >
+          空间
+        </button>
+        <button
+          type="button"
+          aria-pressed={!!Room}
+          aria-busy={canvas.loading}
+          onClick={() => choose("room")}
+        >
+          立体
+        </button>
         {!reduced && (
           <button
             type="button"
