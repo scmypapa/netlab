@@ -79,7 +79,9 @@ Suricata 使用 ET Open 规则检测流量，告警保留 30 天。关闭流量�
 
 ## 系统架构
 
-Netlab 由主站和计算节点组成。主站检查操作权限，根据可用资源选择计算节点，通过双向 TLS（mTLS）下发任务。节点负责创建和管理实例、配置网络，并将执行结果返回主站。
+![Netlab 技术架构。Web 工作台与外部系统访问主站，主站调度计算节点，跨节点业务流量通过 Geneve 隧道直接转发。](docs/architecture.svg)
+
+主站检查操作权限，根据可用资源选择计算节点，通过双向 TLS（mTLS）下发任务。计算节点负责管理实例和配置网络。跨节点通信时，两端的 Open vSwitch 通过 Geneve 隧道直接转发业务流量。
 
 | 模块 | 实现 |
 | --- | --- |
@@ -154,7 +156,7 @@ pnpm --dir web test
 
 ## 许可证与第三方组件
 
-本项目代码许可证待定，当前源码及发布包保留所有权利。
+Netlab 的自有代码采用 [Apache License 2.0](LICENSE)。
 
 QEMU/KVM、libvirt、containerd、OVN、Open vSwitch、VictoriaMetrics、Restic、Apache Guacamole、noVNC、React Flow、Suricata 和 GoFlow2 等组件遵循各自的许可证。
 

@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="956" viewBox="0 0 1160 956" role="img" aria-labelledby="title description" lang="zh-CN">
+  <title id="title">Netlab 技术架构</title>
+  <desc id="description">浏览器工作台与外部系统调用主站 API，主站读写 PostgreSQL 与 VictoriaMetrics，按节点下发执行计划。计算节点负责存储、虚拟机、容器、流量监测与虚拟网络，通过 OVN 配置逻辑网络，跨节点业务流量经 Geneve 隧道直接转发。</desc>
+  <defs>
+    <style>
+      text { font: 23px "Times New Roman", "Liberation Serif", SimHei, "Heiti SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; text-anchor: middle; fill: #000; stroke: none }
+      .head { font-size: 28px; font-weight: bold }
+      .sub { font-size: 24px; font-weight: bold }
+      .frame { fill: white; stroke: black; stroke-width: 2.6 }
+      .rule { fill: none; stroke: black; stroke-width: 1.6 }
+      .arrow, .return, .both { fill: none; stroke: black; stroke-width: 2; marker-end: url(#tip) }
+      .return { stroke-dasharray: 8 5 }
+      .both { marker-start: url(#tip) }
+    </style>
+    <marker id="tip" viewBox="0 0 14 12" markerWidth="14" markerHeight="12" refX="13" refY="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0 0 14 6 0 12Z" fill="black"/>
+    </marker>
+  </defs>
+  <rect width="1160" height="956" fill="white"/>
+
+  <!-- Browser and API consumers -->
+  <rect class="frame" x="20" y="18" width="736" height="158"/>
+  <path class="rule" d="M20 44H756M20 95H756M296 95V176M548 95V176"/>
+  <circle cx="36" cy="31" r="3.4"/><circle cx="51" cy="31" r="3.4"/><circle cx="66" cy="31" r="3.4"/>
+  <text class="head" x="388" y="79">浏览器工作台　 React / TypeScript / Vite</text>
+  <text class="sub" x="158" y="126">界面与数据</text>
+  <text x="158" y="158">Mantine / TanStack Query</text>
+  <text class="sub" x="422" y="126">拓扑渲染</text>
+  <text x="422" y="158">React Flow / Three.js</text>
+  <text class="sub" x="652" y="126">远程控制台</text>
+  <text x="652" y="158">xterm.js / noVNC</text>
+  <rect class="frame" x="890" y="60" width="250" height="116"/>
+  <text x="1015" y="109" class="head">外部业务系统</text>
+  <text x="1015" y="148">服务令牌认证</text>
+  <path class="arrow" d="M80 180V261"/>
+  <text x="165" y="229">HTTP 请求</text>
+  <path class="both" d="M324 180V261"/>
+  <text x="420" y="229">WebSocket</text>
+  <path class="return" d="M696 261V180"/>
+  <text x="614" y="229">SSE 通知</text>
+  <path class="both" d="M1015 180V293H760"/>
+  <text x="917" y="270">REST API</text>
+
+  <!-- Controller -->
+  <rect class="frame" x="20" y="265" width="736" height="238"/>
+  <text class="head" x="388" y="303">主站　 Netlab Controller / Go</text>
+  <path class="rule" d="M20 322H756M265 322V503M511 322V503"/>
+  <text x="143" y="360" class="sub">访问控制</text>
+  <text x="143" y="401">身份认证</text>
+  <text x="143" y="440">权限管理</text>
+  <text x="143" y="479">远程会话</text>
+  <text x="388" y="360" class="sub">环境管理</text>
+  <text x="388" y="401">模板与资产</text>
+  <text x="388" y="440">拓扑配置</text>
+  <text x="388" y="479">变更预览</text>
+  <text x="633" y="360" class="sub">调度与监控</text>
+  <text x="633" y="401">资源分配</text>
+  <text x="633" y="440">异步任务队列</text>
+  <text x="633" y="479">状态与指标采集</text>
+
+  <!-- Persistence -->
+  <path class="both" d="M760 369H886"/>
+  <text x="823" y="355">SQL</text>
+  <g class="rule">
+    <path d="M890 330V407a125 15 0 0 0 250 0V330"/>
+    <ellipse cx="1015" cy="330" rx="125" ry="15"/>
+  </g>
+  <text class="sub" x="1015" y="373">PostgreSQL</text>
+  <text x="1015" y="403">配置、实例与任务</text>
+  <path class="both" d="M760 479H886"/>
+  <text x="823" y="465">HTTP</text>
+  <g class="rule">
+    <path d="M890 451V528a125 15 0 0 0 250 0V451"/>
+    <ellipse cx="1015" cy="451" rx="125" ry="15"/>
+  </g>
+  <text x="1015" y="494" class="sub">VictoriaMetrics</text>
+  <text x="1015" y="524">节点与资产指标</text>
+
+  <!-- Task execution and results -->
+  <path class="arrow" d="M80 507V600"/>
+  <text x="165" y="562">执行计划</text>
+  <text x="388" y="562">mTLS / TCP 9443</text>
+  <path class="return" d="M696 600V507"/>
+  <text x="614" y="562">逐项结果</text>
+  <rect class="frame" x="20" y="604" width="1120" height="186"/>
+  <text class="head" x="580" y="642">计算节点　 Netlab Node / Go</text>
+  <path class="rule" d="M20 660H1140M244 660V790M468 660V790M692 660V790M916 660V790"/>
+  <text class="sub" x="132" y="697">镜像与存储</text>
+  <text x="132" y="736">本地目录 / Btrfs</text>
+  <text x="132" y="773">Ceph RBD</text>
+  <text class="sub" x="356" y="697">虚拟机</text>
+  <text x="356" y="736">libvirt / QEMU</text>
+  <text x="356" y="773">KVM</text>
+  <text class="sub" x="580" y="697">容器</text>
+  <text x="580" y="736">containerd / runc</text>
+  <text x="580" y="773">cgroups</text>
+  <text class="sub" x="804" y="697">流量监测</text>
+  <text x="804" y="736">IPFIX / TShark</text>
+  <text x="804" y="773">Suricata</text>
+  <text class="sub" x="1028" y="697">虚拟网络</text>
+  <text x="1028" y="736">ovn-controller</text>
+  <text x="1028" y="773">Open vSwitch</text>
+
+  <!-- Backup, inter-node traffic and OVN management -->
+  <path class="both" d="M80 794V870"/>
+  <text x="212" y="841">Restic 备份与恢复</text>
+  <path class="both" d="M949 794V844H474V870"/>
+  <text x="703" y="831">Geneve / UDP 6081</text>
+  <path class="both" d="M1091 794V870"/>
+  <text x="1020" y="829">OVSDB</text>
+  <rect class="frame" x="20" y="874" width="320" height="62"/>
+  <rect class="frame" x="390" y="874" width="340" height="62"/>
+  <rect class="frame" x="780" y="874" width="360" height="62"/>
+  <text class="sub" x="180" y="914">S3 对象存储</text>
+  <text class="sub" x="560" y="914">其他计算节点的虚拟交换机</text>
+  <text class="sub" x="960" y="914">OVN 北向库与南向库</text>
+</svg>

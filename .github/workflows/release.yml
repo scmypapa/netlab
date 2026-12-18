@@ -77,6 +77,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvirt-dev libpcap-dev autoconf automake libtool pkg-config libcairo2-dev libjpeg-turbo8-dev libpng-dev libpango1.0-dev libwebp-dev freerdp3-dev libssl-dev
           mkdir -p package/web package/deploy package/scripts
+          cp LICENSE package/
           flags="-s -w -X netlab.local/core/internal/buildinfo.Version=$VERSION -X netlab.local/core/internal/buildinfo.Commit=$GITHUB_SHA"
           go test ./internal/update -count=1
           go build -trimpath -ldflags "$flags" -o package/netlab-controller ./cmd/controller
